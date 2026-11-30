@@ -5,10 +5,10 @@
 # Issues: https://github.com/hagezi/dns-blocklists/issues
 # Disclaimer: https://github.com/hagezi/dns-blocklists/blob/main/README.md#disclaimer
 # Expires: 8 hours
-# Last modified: 27 Nov 2026 22:29 UTC
-# Version: 2026.1127.2229.55
+# Last modified: 30 Nov 2026 08:45 UTC
+# Version: 2026.1130.0845.16
 # Syntax: Domains (without subdomains)
-# Number of entries: 1010
+# Number of entries: 1015
 #
 analytics.us.tiktok.com.bytedance.akadns.net
 p16-tiktok-ads-sg.tiktokcdn.com.bytegeo.akadns.net
@@ -66,6 +66,8 @@ v16-ad.byteoversea.com
 vaali-mcs.byteoversea.com
 vaali-mcs-useast1a.byteoversea.com
 vaali-mcs-useast2a.byteoversea.com
+vmweb-sg.byteoversea.com
+vmweb-va.byteoversea.com
 web-mon-useast2a.byteoversea.com
 xlog.byteoversea.com
 xlog-o.byteoversea.com
@@ -162,6 +164,7 @@ frontier.capcutw.us
 frontier-us-ttp2.capcutw.us
 log9-normal-c-alisg.tiktokv.com.ecdnx.com
 log9-normal-c-useast1a.tiktokv.com.ecdnx.com
+vmweb-sg.byteoversea.com.edgekey.net
 analytics.tiktok.com.edgekey.net
 analytics-attribution-va.tiktok.com.edgekey.net
 analytics-exp-i18n.tiktok.com.edgekey.net
@@ -276,6 +279,8 @@ analytics-ipv6.tiktokw.us.edgesuite.net
 analytics16-normal-useast5.tiktokw.us.edgesuite.net
 analytics16-normal-useast8.tiktokw.us.edgesuite.net
 mcs.tiktokw.us.edgesuite.net
+mon16-normal-useastred.tiktokv.eu.homeonair.net
+mcs16-normal-useastred.tiktokw.eu.homeonair.net
 p16-ad-va.ibyteimg.com
 p16-capcut-sg.ibyteimg.com
 p16-capcut-sign-sg.ibyteimg.com
