@@ -165,7 +165,6 @@ payload:
   # =====================================================================
   - DOMAIN-SUFFIX,paypal.com
   - DOMAIN-SUFFIX,paypalobjects.com
-  - DOMAIN-SUFFIX,pphosted.com
   - DOMAIN-SUFFIX,paypal.me
 
   # =====================================================================
