@@ -35,6 +35,13 @@ payload:
   - PROCESS-NAME,SecurityHealthService.exe
 
   # ==========================================================
+  # 🟩 Windows Widgets / Start Experiences
+  # ==========================================================
+  - PROCESS-PATH-REGEX,(?i)\\Microsoft\.StartExperiencesApp_[^\\]+__8wekyb3d8bbwe\\
+  - PROCESS-PATH-REGEX,(?i)\\MicrosoftWindows\.Client\.WebExperience_[^\\]+__cw5n1h2txyewy\\
+  - PROCESS-PATH-REGEX,(?i)\\Microsoft\.WidgetsPlatformRuntime_[^\\]+__8wekyb3d8bbwe\\
+
+  # ==========================================================
   # 🟩 Windows other
   # ==========================================================
   - PROCESS-NAME,TextInputHost.exe
