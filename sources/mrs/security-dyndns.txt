@@ -5,10 +5,10 @@
 # Issues: https://github.com/hagezi/dns-blocklists/issues
 # Disclaimer: https://github.com/hagezi/dns-blocklists/blob/main/README.md#disclaimer
 # Expires: 8 hours
-# Last modified: 29 Nov 2026 23:58 UTC
-# Version: 2026.1129.2358.33
+# Last modified: 30 Nov 2026 23:18 UTC
+# Version: 2026.1130.2318.21
 # Syntax: Domains (without subdomains)
-# Number of entries: 1940
+# Number of entries: 1941
 #
 dyn.addr.tools
 changeip.co.uk
@@ -312,6 +312,7 @@ cloudxns.net
 cmirg.com
 cnstefancelmare.ro
 co19.kr
+coalnet.ru
 coccimiglio.net
 codns.com
 colegiotorrevilano.es
