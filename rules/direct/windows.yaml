@@ -37,9 +37,10 @@ payload:
   # ==========================================================
   # 🟩 Windows Widgets / Start Experiences
   # ==========================================================
-  - PROCESS-PATH-REGEX,(?i)\\Microsoft\.StartExperiencesApp_[^\\]+__8wekyb3d8bbwe\\
-  - PROCESS-PATH-REGEX,(?i)\\MicrosoftWindows\.Client\.WebExperience_[^\\]+__cw5n1h2txyewy\\
-  - PROCESS-PATH-REGEX,(?i)\\Microsoft\.WidgetsPlatformRuntime_[^\\]+__8wekyb3d8bbwe\\
+  - PROCESS-NAME,MicrosoftStartFeedProvider.exe
+  - PROCESS-NAME,Widgets.exe
+  - PROCESS-NAME,WidgetBoard.exe
+  - PROCESS-NAME,WidgetService.exe
 
   # ==========================================================
   # 🟩 Windows other
