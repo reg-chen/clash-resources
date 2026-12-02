@@ -1,7 +1,7 @@
 {
   "ads-antiad": "9898418adf0e4a623542711b0a96690dd0504560b671380613cfca7eed77c77c",
   "ads-loyalsoldier": "e4a1a7e3a0fc105f65fdb0abd96f6d44e6f2efe7ef1e92dcb80b5001e5a2b835",
-  "ads-popup": "a2bc2c0314da53af4b3725b9fc43b38c9dc66f7646efb185b324edcfc2e8e671",
+  "ads-popup": "a577130f99351c09d1c8dc78dcab7281b22f07252ac0043c1255d84fc7b066f5",
   "privacy-native-amazon": "27a3588d03dd671c34bf81ce619d96b1503b7e5729cb73c7a959e40e672f33a0",
   "privacy-native-apple": "65bafc515ac6d886c7ab4a50d73acd6dc14a4232fac8afdb9352e129b0f1e755",
   "privacy-native-huawei": "85e9c89e072dbecfa4c737531bb9a831f4ca86a3d20f18c80e69e774b96e554b",
@@ -20,5 +20,5 @@
   "security-ip-phishing": "6de7a6df43446df9eba308b43288929a19a11347324f652022bee9118c945cc8",
   "security-metamask": "6d1dfb54c5bc1921df159c2246704fab95e61015376ab6101ba9ff9eeac5b148",
   "security-phishing": "70c6c2e24e6b3484e7ace27b079723e55937bc1f4cbd98bea38a472ec8e37326",
-  "security-threat": "dfaa5ef3668b0cbc875233c1b0ba2ed8d2e87d069f8c17bfcd8abc0d3665c691"
+  "security-threat": "26783c9f85f4ffeef381b6a5ccf1f0a08e431e80209276aefccfac51c9ff49d8"
 }
