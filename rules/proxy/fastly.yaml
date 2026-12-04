@@ -7,6 +7,9 @@ payload:
   - DOMAIN-SUFFIX,githubusercontent.com
   - DOMAIN-SUFFIX,githubassets.com
   - DOMAIN-SUFFIX,github.io
+  - DOMAIN-SUFFIX,github.dev
+  - DOMAIN-SUFFIX,githubcopilot.com
+  - DOMAIN-SUFFIX,gh.io
   - DOMAIN-SUFFIX,ghcr.io
   - DOMAIN-SUFFIX,githubapp.com
   - DOMAIN,github-cloud.s3.amazonaws.com
