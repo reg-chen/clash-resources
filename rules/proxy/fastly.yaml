@@ -11,6 +11,9 @@ payload:
   - DOMAIN-SUFFIX,githubapp.com
   - DOMAIN,github-cloud.s3.amazonaws.com
 
+  # GitHub release download proxy (third-party)
+  - DOMAIN,download.githubcdn.com
+
   # X / Twitter media
   - DOMAIN,pbs.twimg.com
   - DOMAIN,video.twimg.com
