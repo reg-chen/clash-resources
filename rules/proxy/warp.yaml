@@ -1,8 +1,8 @@
 payload:
-  # HiNet ↔ Fastly routing workaround.
-  # Keep this list limited to services actually affected by the Fastly path.
+  # Destinations routed through WARP-PROXY for connectivity and routing workarounds.
+  # Preserve existing DIRECT, DRM and HLS policy ownership; avoid overlapping rules.
 
-  # GitHub
+  # GitHub (HiNet / Fastly routing workaround)
   - DOMAIN-SUFFIX,github.com
   - DOMAIN-SUFFIX,githubusercontent.com
   - DOMAIN-SUFFIX,githubassets.com
@@ -17,6 +17,11 @@ payload:
   # GitHub release download proxy (third-party)
   - DOMAIN,download.githubcdn.com
 
-  # X / Twitter media
+  # PyPI (HiNet / Fastly routing workaround)
+  - DOMAIN,pypi.org
+  - DOMAIN,files.pythonhosted.org
+
+  # X / Twitter media and static assets (HiNet / Fastly routing workaround)
   - DOMAIN,pbs.twimg.com
   - DOMAIN,video.twimg.com
+  - DOMAIN,abs.twimg.com
