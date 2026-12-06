@@ -1,7 +1,7 @@
 {
   "ads-antiad": "14d45cf8cca729357af8c175082e47c99da6250aed2e384800bc5122788b7a17",
   "ads-loyalsoldier": "98f446c1cf4a64c5dcfc45d8c341b958aed2a3ead22a38cb8eaabe6df96ac752",
-  "ads-popup": "3d908bf8dcd285871acb2ef5e92f254a007fd597bae89f00c8a8244ec849da79",
+  "ads-popup": "560147fe09bff4174133a969afe1a7dcc26efa56161f3741f2e57d4f9b0a6a51",
   "privacy-native-amazon": "216a0d227aa0d2197720930eec5767665366014a95b7a0e14e89c4083c62dfff",
   "privacy-native-apple": "65bafc515ac6d886c7ab4a50d73acd6dc14a4232fac8afdb9352e129b0f1e755",
   "privacy-native-huawei": "85e9c89e072dbecfa4c737531bb9a831f4ca86a3d20f18c80e69e774b96e554b",
@@ -14,11 +14,11 @@
   "privacy-native-winoffice": "2010431d5dfc2926e73e7285a1c5ca35f257d219c999daa83dfa3cc02e8006fc",
   "privacy-native-xiaomi": "5d044694e3f3b4e4da3e2c2d2c18c364b8c7e60860dc4d0d5b109a9e345b0d65",
   "security-dyndns": "ab95739d2e1da43dddd11d192021a9465cb562253d679d9057deea1f8c21b077",
-  "security-fake": "11bf8b0a9dd01164c75f25ef73016c7dcf1bd2858b12ad68390314fdb19d9651",
+  "security-fake": "cabcd0c7511bfdfe71aead09a1c7e96e2d358a5f8c15231e7a84c7e587d37c8d",
   "security-ip-feodo": "7c72fe807208617db78267d93ec45b2ef020c7cbcd2127b271d57a659f300bd8",
   "security-ip-hagezi": "fce65cbac954b3b5501c8871cdf54c980dab734ebcf2e6a9855638d8efacc920",
-  "security-ip-phishing": "6de7a6df43446df9eba308b43288929a19a11347324f652022bee9118c945cc8",
-  "security-metamask": "da94acb80cf645999d9428ecf32fa2a7b8b9ff424334fa7bcbd494475eca5299",
-  "security-phishing": "b1dada18139950d1cb0e271ac2b854f1d4120e6592cd069463b1fdc9431ba00f",
-  "security-threat": "c88dcf4a0fc718bbf813a85fe88c8fceffeec750063b340484683b69e12c4af8"
+  "security-ip-phishing": "e04cf6bf2f80cdf24c4e4fac2d08d4201e5a7ab52c4b7496364f0bc988f82e93",
+  "security-metamask": "5fa078a8c0569843e0e9d7c68d571f7e7d48dd0daf0eaca4cf26daebec8d5b43",
+  "security-phishing": "1a4412b92910b32ac734e347c4d3b447561f842fa1d57f34f5d997bf6362a46f",
+  "security-threat": "5ab41410f38267b1d7246f33e78858bef697fa95b718ad0fedffc701e1a771b4"
 }
