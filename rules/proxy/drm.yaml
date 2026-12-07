@@ -75,3 +75,8 @@ payload:
   # steam
   - DOMAIN-SUFFIX,steampowered.com
   - DOMAIN-SUFFIX,steamcommunity.com
+
+  # DeviantArt / Sta.sh (VPN / IP reputation sensitive)
+  - DOMAIN-SUFFIX,deviantart.com
+  - DOMAIN-SUFFIX,deviantart.net
+  - DOMAIN-SUFFIX,sta.sh
