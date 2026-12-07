@@ -1,3 +1,4 @@
+import errno
 import json
 import sys
 import tempfile
@@ -49,6 +50,7 @@ class LocalMrsTests(unittest.TestCase):
             with mock.patch.dict(toolkit_schedule.os.environ, {"LOCALAPPDATA": str(root / "Local"), "APPDATA": str(root / "Roaming")}):
                 self.assertEqual(mrs_schedule.scheduler_executable(), root / "Local" / "reg-chen" / "VPN-Network-Toolkit" / "scheduler" / "VPN-Network-Toolkit.exe")
                 self.assertEqual(local_mrs.profile_path().parent, root / "Roaming" / "reg-chen" / "VPN-Network-Toolkit")
+                self.assertEqual(local_mrs.workspace_path(), root / "Local" / "reg-chen" / "VPN-Network-Toolkit" / "local-mrs")
 
     def test_schedule_copy_and_transaction_contract(self):
         script = mrs_schedule._SCRIPT
@@ -150,9 +152,93 @@ class LocalMrsTests(unittest.TestCase):
                 return real(src, dst)
             with mock.patch.object(local_mrs.os, "replace", side_effect=replace):
                 with self.assertRaises(OSError):
-                    local_mrs.publish(stage, root, ["a", "b"])
+                    local_mrs.publish(stage, root, ["a", "b"], base)
             self.assertEqual((root / "a").read_text(), "old")
             self.assertEqual((root / "b").read_text(), "old")
+
+    def test_cross_volume_publication_and_rollback(self):
+        with tempfile.TemporaryDirectory() as folder:
+            base = Path(folder)
+            work, root = base / "appdata", base / "output"
+            stage = work / "stage"
+            stage.mkdir(parents=True)
+            root.mkdir()
+            for name in ("a", "b"):
+                (stage / name).write_bytes(b"new")
+                (root / name).write_bytes(b"old")
+            real = local_mrs.os.replace
+            def replace(src, dst):
+                src, dst = Path(src), Path(dst)
+                if work in src.parents:
+                    raise OSError(errno.EXDEV, "simulated different volumes")
+                if dst == root / "b":
+                    raise OSError("simulated publication failure")
+                return real(src, dst)
+            with mock.patch.object(local_mrs.os, "replace", side_effect=replace):
+                with self.assertRaisesRegex(OSError, "publication failure"):
+                    local_mrs.publish(stage, root, ["a", "b"], work)
+            self.assertEqual((root / "a").read_bytes(), b"old")
+            self.assertEqual((root / "b").read_bytes(), b"old")
+            self.assertEqual(sorted(p.name for p in root.iterdir()), ["a", "b"])
+            self.assertFalse(list((work / "publish-journal").glob("*.json")))
+
+    def test_workspace_recovers_abandoned_files_even_after_output_change(self):
+        with tempfile.TemporaryDirectory() as folder:
+            base = Path(folder)
+            root, previous = base / "output", base / "previous"
+            root.mkdir()
+            previous.mkdir()
+            appdata = base / "appdata"
+            work = appdata / "work"
+            journal = work / "publish-journal"
+            journal.mkdir(parents=True)
+            orphan = previous / (".local-mrs-publish-" + "a" * 32 + ".tmp")
+            orphan.write_bytes(b"partial")
+            (journal / ("a" * 32 + ".json")).write_text(json.dumps(str(orphan)), encoding="utf-8")
+            (work / "build-abandoned").mkdir()
+            (root / ".build.lock").touch()
+            (root / ".build-abcdefgh").mkdir()
+            (root / ".rollback-abcdefgh").mkdir()
+            (root / ".build-user-data").mkdir()
+            with mock.patch.object(local_mrs, "workspace_path", return_value=appdata):
+                with self.assertRaisesRegex(RuntimeError, "build failure"):
+                    with local_mrs.build_workspace(root) as workspace:
+                        self.assertFalse(orphan.exists())
+                        self.assertFalse(workspace.exists())
+                        self.assertFalse((root / ".build.lock").exists())
+                        self.assertFalse((root / ".build-abcdefgh").exists())
+                        self.assertFalse((root / ".rollback-abcdefgh").exists())
+                        self.assertTrue((root / ".build-user-data").exists())
+                        workspace.mkdir()
+                        (workspace / "scratch").touch()
+                        raise RuntimeError("build failure")
+            self.assertFalse(work.exists())
+            self.assertEqual([p.name for p in appdata.iterdir()], ["build.lock"])
+
+    def test_shared_run_log_contains_controller_diagnostics_and_is_replaced(self):
+        with tempfile.TemporaryDirectory() as folder:
+            base = Path(folder)
+            output = base / "output"
+            appdata = base / "appdata"
+            def pending_run(profile, selected, root, work, *, on_notify, on_diagnostic, on_status):
+                on_status("Local MRS: verified")
+                on_diagnostic("GET /providers/rules: HTTP 401")
+                on_notify(["combined-security"])
+                return root
+            with mock.patch.object(local_mrs, "workspace_path", return_value=appdata), \
+                 mock.patch.object(local_mrs, "validate", return_value=([], output, None)), \
+                 mock.patch.object(local_mrs, "_run", side_effect=pending_run):
+                pending, diagnostics = [], []
+                local_mrs.run({}, on_notify=pending.extend, on_diagnostic=diagnostics.append)
+                log = local_mrs.log_path()
+                first = log.read_text(encoding="utf-8")
+                self.assertIn("HTTP 401", first)
+                self.assertIn("Controller pending: combined-security", first)
+                self.assertEqual(pending, ["combined-security"])
+                self.assertEqual(diagnostics, ["GET /providers/rules: HTTP 401"])
+                log.write_text("old log", encoding="utf-8")
+                local_mrs.run({})
+                self.assertNotIn("old log", log.read_text(encoding="utf-8"))
 
     def test_local_run_stages_before_publish_and_preserves_custom_rules(self):
         import hashlib
@@ -165,10 +251,13 @@ class LocalMrsTests(unittest.TestCase):
                        "sources": [s["name"] for s in local_mrs.catalog()]}
             raw = {s["name"]: b"source.example\n" for s in local_mrs.catalog()}
             self.addCleanup(mock.patch.stopall)
+            appdata = base / "appdata"
+            mock.patch.object(local_mrs, "workspace_path", return_value=appdata).start()
             mock.patch.object(local_mrs, "fetch_inputs", side_effect=lambda entries: {s["name"]: raw[s["name"]] for s in entries}).start()
             mock.patch.object(local_mrs.mrs_compiler, "resolve", return_value=exe.resolve()).start()
             def fake_build(stage, entries, executable, report_dir, *, pin_revisions, source_bytes):
                 self.assertFalse(pin_revisions)
+                self.assertEqual(stage.parent, appdata / "work")
                 self.assertFalse(any("target" in item for item in entries))
                 self.assertEqual(Path(executable), exe.resolve())
                 self.assertTrue((stage / "rules/security/custom.txt").is_file())
@@ -197,6 +286,9 @@ class LocalMrsTests(unittest.TestCase):
             with mock.patch.object(local_mrs, "build", side_effect=fake_build):
                 self.assertEqual(local_mrs.run(profile), root.resolve())
             self.assertTrue((root / "local-mrs.yaml").is_file())
+            self.assertFalse((appdata / "work").exists())
+            self.assertFalse(list(root.glob(".build*")))
+            self.assertFalse(list(root.glob(".rollback*")))
             self.assertTrue((root / ".local-mrs").is_file())
             self.assertEqual((root / "rules/security/mrs/combined.mrs").read_bytes(), b"VALID-MOCK-MRS")
             # Unchanged input + intact output: no temporary directory or merge.

@@ -2,12 +2,15 @@
 from __future__ import annotations
 
 import contextlib
+import errno
 import hashlib
 import json
 import os
+import re
 import shutil
 import sys
 import tempfile
+import uuid
 from datetime import datetime
 from pathlib import Path
 
@@ -113,10 +116,20 @@ def save_profile(profile):
         tmp.unlink(missing_ok=True)
 
 
+def workspace_path():
+    base = Path(os.environ.get("LOCALAPPDATA") or Path.home() / "AppData" / "Local")
+    return base / "reg-chen" / "VPN-Network-Toolkit" / "local-mrs"
+
+
+def log_path():
+    return workspace_path() / "local-mrs.log"
+
+
 @contextlib.contextmanager
-def build_lock(root):
-    # OS-owned lock is released even if a scheduled process crashes.
-    with (root / ".build.lock").open("a+b") as handle:
+def build_lock(path):
+    # Keep the lock inode stable: deleting it could let another process acquire
+    # a different lock. It is stored in LocalAppData, never in the output root.
+    with path.open("a+b") as handle:
         handle.seek(0)
         if sys.platform == "win32":
             import msvcrt
@@ -131,6 +144,86 @@ def build_lock(root):
         yield
 
 
+PUBLISH_TEMP = re.compile(r"\.local-mrs-publish-[0-9a-f]{32}\.tmp")
+LEGACY_TEMP = re.compile(r"\.(?:build|rollback)-[a-z0-9_]{8}")
+
+
+def cleanup_workspace(work):
+    # A crash may leave a same-volume publication temporary file outside
+    # AppData. Only remove the exact paths recorded before creating them.
+    journal = work / "publish-journal"
+    if journal.is_dir():
+        for record in journal.glob("*.json"):
+            try:
+                path = Path(json.loads(record.read_text(encoding="utf-8")))
+            except (ValueError, TypeError):
+                # An interrupted journal write precedes creation of its temp.
+                continue
+            if not path.is_absolute() or not PUBLISH_TEMP.fullmatch(path.name):
+                raise RuntimeError("Invalid local MRS cleanup record")
+            path.unlink(missing_ok=True)
+    if work.exists():
+        shutil.rmtree(work)
+
+
+def cleanup_legacy(root):
+    # Migrate only the old toolkit's named artifacts, not arbitrary dotfiles.
+    old_lock = root / ".build.lock"
+    if not old_lock.is_file():
+        return
+    with build_lock(old_lock):
+        for path in root.iterdir():
+            if LEGACY_TEMP.fullmatch(path.name) and path.is_dir() and not path.is_symlink():
+                shutil.rmtree(path)
+    old_lock.unlink(missing_ok=True)
+
+
+@contextlib.contextmanager
+def build_workspace(root, *, already_locked=False):
+    base = workspace_path()
+    base.mkdir(parents=True, exist_ok=True)
+    work = base / "work"
+    # A single profile is shared by scheduled and interactive executions.
+    lock = contextlib.nullcontext() if already_locked else build_lock(base / "build.lock")
+    with lock:
+        cleanup_workspace(work)
+        cleanup_legacy(root)
+        try:
+            yield work
+        finally:
+            cleanup_workspace(work)
+
+
+def replace_published(source, target, work):
+    try:
+        os.replace(source, target)
+        return
+    except OSError as exc:
+        if exc.errno != errno.EXDEV and getattr(exc, "winerror", None) != 17:
+            raise
+    # Atomic rename requires the target volume (e.g. C: AppData -> P: MRS).
+    # Record the exact temporary path before creating it, so even termination
+    # during copying cannot leave an untracked file in the output directory.
+    journal = work / "publish-journal"
+    journal.mkdir(parents=True, exist_ok=True)
+    key = uuid.uuid4().hex
+    pending = target.parent / (".local-mrs-publish-" + key + ".tmp")
+    record = journal / (key + ".json")
+    with record.open("x", encoding="utf-8") as stream:
+        json.dump(str(pending.absolute()), stream)
+        stream.flush()
+        os.fsync(stream.fileno())
+    try:
+        with pending.open("xb") as stream, source.open("rb") as original:
+            shutil.copyfileobj(original, stream)
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.replace(pending, target)
+    finally:
+        pending.unlink(missing_ok=True)
+        record.unlink(missing_ok=True)
+
+
 def override_yaml(root):
     lines = ["# Merge into the PC profile only; keep all existing RULE-SET entries.",
              "rule-providers:"]
@@ -142,9 +235,9 @@ def override_yaml(root):
     return "\n".join(lines) + "\n"
 
 
-def publish(stage, root, paths):
+def publish(stage, root, paths, work):
     """Validate all candidates first; replace individually and roll back on errors."""
-    with tempfile.TemporaryDirectory(prefix=".rollback-", dir=root) as folder:
+    with tempfile.TemporaryDirectory(prefix="rollback-", dir=work) as folder:
         backups = Path(folder)
         completed = []
         for relative in paths:
@@ -159,14 +252,14 @@ def publish(stage, root, paths):
                 shutil.copy2(target, backup)
         try:
             for relative in paths:
-                os.replace(stage / relative, root / relative)
+                replace_published(stage / relative, root / relative, work)
                 completed.append(relative)
         except BaseException:
             for relative in reversed(completed):
                 backup = backups / relative
                 target = root / relative
                 if backup.is_file():
-                    os.replace(backup, target)
+                    replace_published(backup, target, work)
                 else:
                     target.unlink(missing_ok=True)
             raise
@@ -231,7 +324,12 @@ def current_build(root, fingerprint, entries, source_bytes):
         return False
 
 
-def run(profile, *, on_notify=None, on_diagnostic=None):
+def _run(profile, selected, root, work, *, on_notify=None, on_diagnostic=None, on_status=None):
+    def status(message):
+        print(message)
+        if on_status is not None:
+            on_status(message)
+
     def notify(root, outputs):
         try:
             pending = mrs_controller.refresh(root, profile, PROVIDERS, outputs, on_diagnostic=on_diagnostic)
@@ -243,68 +341,107 @@ def run(profile, *, on_notify=None, on_diagnostic=None):
             pending = list(PROVIDERS) if profile.get("notify_mihomo", False) else []
         if on_notify is not None:
             on_notify(pending)
-    selected, root, _ = validate(profile)
     exe = mrs_compiler.resolve(profile)
-    root.mkdir(parents=True, exist_ok=True)
-    with build_lock(root):
-        # Desktop uses four combined outputs, not the iOS standalone artifact.
-        entries = [{k: v for k, v in item.items() if k != "target"} for item in selected]
-        raw = fetch_inputs(entries)
-        custom = {}
-        for category in CUSTOM:
-            relative = Path("rules") / category / "custom.txt"
-            source = root / relative
-            if not source.is_file():
-                bundled_source = bundled("mrs-custom-" + category + ".txt")
-                if not getattr(sys, "frozen", False) and not bundled_source.is_file():
-                    bundled_source = Path(__file__).resolve().parent.parent / relative
-                source.parent.mkdir(parents=True, exist_ok=True)
-                shutil.copyfile(bundled_source, source)
-            custom[relative.as_posix()] = source.read_bytes()
-        fingerprint = {
-            "schema": 1, "entries": entries, "sources": {name: digest(data) for name, data in raw.items()},
-            "custom": {name: digest(data) for name, data in custom.items()},
-            "compiler": file_digest(exe), "builder": builder_identity(),
-        }
-        # A future binary/secondary analysis source must also be fingerprinted
-        # before it is safe to skip its build.
-        cacheable = not any(i.get("format") == "mrs" for i in entries)
-        if cacheable and current_build(root, fingerprint, entries, raw):
-            print("Local MRS: unchanged inputs and verified outputs; skipped merge/compile")
-            manifest = json.loads((root / "tools/third-party-mrs-provenance.json").read_text(encoding="utf-8"))
-            notify(root, manifest["outputs"])
-            return root
-        with tempfile.TemporaryDirectory(prefix=".build-", dir=root) as folder:
-            stage = Path(folder)
-            (stage / "tools").mkdir()
-            for relative, data in custom.items():
-                target = stage / relative
-                target.parent.mkdir(parents=True, exist_ok=True)
-                target.write_bytes(data)
-            outputs = build(stage, entries, executable=str(exe), report_dir=stage,
-                            pin_revisions=False, source_bytes=raw)
-            if {item["path"] for item in outputs} != set(PROVIDERS.values()):
-                raise RuntimeError("Unexpected local MRS outputs")
-            for item in outputs:
-                path = stage / item["path"]
-                if path.stat().st_size != item["size_bytes"] or file_digest(path) != item["sha256"]:
-                    raise RuntimeError("Local MRS verification failed")
-            (stage / "local-mrs.yaml").write_text(override_yaml(root), encoding="utf-8")
-            (stage / BUILD_STATE).write_text(json.dumps(fingerprint, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-            manifest = json.loads((stage / "tools/third-party-mrs-provenance.json").read_text())
-            paths = [i["source_snapshot_path"] for i in manifest["inputs"]]
-            paths += ["tools/third-party-mrs-sha256.json", "tools/third-party-mrs-provenance.json",
-                      "mrs-overlap.md", "mrs-skipped.md", "local-mrs.yaml"]
-            paths += [item["path"] for item in outputs]
-            # Publish state last; failed builds cannot mark inputs as current.
-            paths.append(BUILD_STATE)
-            paths = [p for p in paths if not (root / p).is_file() or
-                     (root / p).read_bytes() != (stage / p).read_bytes()]
-            publish(stage, root, paths)
-            (root / ".local-mrs").touch(exist_ok=True)
-            print(f"Local MRS: {len(selected)} sources, {len(paths)} changed files")
-            notify(root, outputs)
-            return root
+    # Desktop uses four combined outputs, not the iOS standalone artifact.
+    entries = [{k: v for k, v in item.items() if k != "target"} for item in selected]
+    raw = fetch_inputs(entries)
+    custom = {}
+    for category in CUSTOM:
+        relative = Path("rules") / category / "custom.txt"
+        source = root / relative
+        if not source.is_file():
+            bundled_source = bundled("mrs-custom-" + category + ".txt")
+            if not getattr(sys, "frozen", False) and not bundled_source.is_file():
+                bundled_source = Path(__file__).resolve().parent.parent / relative
+            source.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(bundled_source, source)
+        custom[relative.as_posix()] = source.read_bytes()
+    fingerprint = {
+        "schema": 1, "entries": entries, "sources": {name: digest(data) for name, data in raw.items()},
+        "custom": {name: digest(data) for name, data in custom.items()},
+        "compiler": file_digest(exe), "builder": builder_identity(),
+    }
+    # A future binary/secondary analysis source must also be fingerprinted
+    # before it is safe to skip its build.
+    cacheable = not any(i.get("format") == "mrs" for i in entries)
+    if cacheable and current_build(root, fingerprint, entries, raw):
+        status("Local MRS: unchanged inputs and verified outputs; skipped merge/compile")
+        manifest = json.loads((root / "tools/third-party-mrs-provenance.json").read_text(encoding="utf-8"))
+        notify(root, manifest["outputs"])
+        return root
+    work.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix="build-", dir=work) as folder:
+        stage = Path(folder)
+        (stage / "tools").mkdir()
+        for relative, data in custom.items():
+            target = stage / relative
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(data)
+        outputs = build(stage, entries, executable=str(exe), report_dir=stage,
+                        pin_revisions=False, source_bytes=raw)
+        if {item["path"] for item in outputs} != set(PROVIDERS.values()):
+            raise RuntimeError("Unexpected local MRS outputs")
+        for item in outputs:
+            path = stage / item["path"]
+            if path.stat().st_size != item["size_bytes"] or file_digest(path) != item["sha256"]:
+                raise RuntimeError("Local MRS verification failed")
+        (stage / "local-mrs.yaml").write_text(override_yaml(root), encoding="utf-8")
+        (stage / BUILD_STATE).write_text(json.dumps(fingerprint, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        manifest = json.loads((stage / "tools/third-party-mrs-provenance.json").read_text())
+        paths = [i["source_snapshot_path"] for i in manifest["inputs"]]
+        paths += ["tools/third-party-mrs-sha256.json", "tools/third-party-mrs-provenance.json",
+                  "mrs-overlap.md", "mrs-skipped.md", "local-mrs.yaml"]
+        paths += [item["path"] for item in outputs]
+        # Publish state last; failed builds cannot mark inputs as current.
+        paths.append(BUILD_STATE)
+        paths = [p for p in paths if not (root / p).is_file() or
+                 (root / p).read_bytes() != (stage / p).read_bytes()]
+        publish(stage, root, paths, work)
+        (root / ".local-mrs").touch(exist_ok=True)
+        status(f"Local MRS: {len(selected)} sources, {len(paths)} changed files")
+        notify(root, outputs)
+        return root
+
+def run(profile, *, on_notify=None, on_diagnostic=None):
+    """Shared last-run diagnostics for GUI and scheduled execution."""
+    base = workspace_path()
+    base.mkdir(parents=True, exist_ok=True)
+    # Serialize log creation with the build, so a competing GUI/scheduled
+    # invocation cannot truncate the active run's diagnostics.
+    with build_lock(base / "build.lock"):
+        with log_path().open("w", encoding="utf-8") as stream:
+            def record(message):
+                # Controller diagnostics are sanitized by describe_error.
+                # Bound each entry; the file is replaced on every invocation.
+                stream.write(str(message)[:4096] + "\n")
+                stream.flush()
+
+            def diagnostic(message):
+                record(message)
+                if on_diagnostic is not None:
+                    on_diagnostic(message)
+
+            def notified(pending):
+                if pending:
+                    record("MRS build valid; Controller pending: " + ", ".join(pending))
+                else:
+                    record("MRS build valid; Controller refresh complete or disabled")
+                if on_notify is not None:
+                    on_notify(pending)
+
+            record(datetime.now().astimezone().isoformat())
+            try:
+                if profile is None:
+                    profile = load_profile()
+                selected, root, _ = validate(profile)
+                record("Output: " + str(root))
+                root.mkdir(parents=True, exist_ok=True)
+                with build_workspace(root, already_locked=True) as work:
+                    return _run(profile, selected, root, work, on_notify=notified,
+                                on_diagnostic=diagnostic, on_status=record)
+            except Exception as exc:
+                record(f"Local MRS failed: {type(exc).__name__}: {exc}")
+                raise
 
 
 def cli(argv):
@@ -312,22 +449,11 @@ def cli(argv):
     parser = argparse.ArgumentParser(description="Build private local MRS without GUI")
     parser.add_argument("--mrs", action="store_true", required=True)
     parser.parse_args(argv)
-    log = profile_path().parent / "local-mrs.log"
     try:
-        log.parent.mkdir(parents=True, exist_ok=True)
-        # One bounded last-run log; task never uploads source or output.
-        with log.open("w", encoding="utf-8") as stream, contextlib.redirect_stdout(stream), contextlib.redirect_stderr(stream):
-            print(datetime.now().astimezone().isoformat())
-            try:
-                pending = []
-                run(load_profile(), on_notify=pending.extend)
-                if pending:
-                    print("MRS build valid; Controller pending: " + ", ".join(pending))
-                    return 3
-                return 0
-            except Exception:
-                import traceback
-                traceback.print_exc()
-                return 1
+        pending = []
+        run(None, on_notify=pending.extend)
+        return 3 if pending else 0
     except OSError:
         return 2
+    except Exception:
+        return 1

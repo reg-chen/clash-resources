@@ -940,9 +940,11 @@ class MainWindow(ctk.CTk):
             message = "規則已建置或驗證成功，以下 Provider 尚未確認重新載入：\n" + ", ".join(pending)
             if diagnostics:
                 message += "\n\n原因：\n" + "\n".join(diagnostics)
+            message += "\n\n診斷紀錄：\n" + str(local_mrs.log_path())
             messagebox.showwarning("MRS 通知待重試", message, parent=self)
         if not ok:
-            messagebox.showerror("MRS 建置失敗", detail, parent=self)
+            messagebox.showerror("MRS 建置失敗", detail + "\n\n最近一次診斷紀錄：\n"
+                                 + str(local_mrs.log_path()), parent=self)
 
     def _build_licenses(self):
         root = self.license_tab
