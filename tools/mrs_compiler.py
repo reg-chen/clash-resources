@@ -15,7 +15,7 @@ from ctypes import wintypes
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from mrs_controller import DEFAULT_URL, normalize_url
+from controller import DEFAULT_URL, normalize_url
 
 _CORE = re.compile(r"(?:mihomo|clash-meta)(?:[-_.][a-z0-9_.-]+)?\.exe", re.I)
 

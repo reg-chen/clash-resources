@@ -96,7 +96,7 @@ def unprotect_secret(value):
     try:
         return _dpapi(base64.b64decode(value, validate=True), decrypt=True).decode("ascii")
     except (ValueError, UnicodeError, RuntimeError):
-        raise RuntimeError("無法解密 Controller Secret，請於 MRS 分頁重新輸入。") from None
+        raise RuntimeError("無法解密 Controller Secret，請重新輸入。") from None
 
 
 class NonLoopbackController(OSError):
@@ -193,7 +193,7 @@ def _save_state(path, value):
 def describe_error(exc):
     if isinstance(exc, urllib.error.HTTPError):
         hints = {401: "API Secret 驗證失敗", 403: "API 拒絕存取",
-                 404: "API 路徑或 Provider 不存在", 503: "Mihomo 無法重新載入 Provider"}
+                 404: "API 路徑或 Provider 不存在", 503: "無法重新載入 Provider"}
         return f"HTTP {exc.code}: {hints.get(exc.code, 'Controller HTTP 錯誤')}"
     reason = exc.reason if isinstance(exc, urllib.error.URLError) else exc
     if isinstance(reason, NonLoopbackController):
@@ -217,10 +217,19 @@ def describe_error(exc):
     return type(reason).__name__
 
 
-def refresh(root, profile, providers, outputs, *, on_diagnostic=None):
-    """Return names still awaiting successful API refresh; never log secrets."""
-    if not profile.get("notify_mihomo", False):
+def notify_enabled(profile):
+    # Read the legacy key without requiring existing profiles to be reset.
+    return profile.get("notify_controller", profile.get("notify_mihomo", False))
+
+
+def refresh(root, profile, providers, outputs, *, kind="rules", enabled=None,
+            cache_ack=True, on_diagnostic=None):
+    """Refresh file providers; return unacknowledged names, never log secrets."""
+    if kind not in ("rules", "proxies"):
+        raise ValueError("Unsupported Controller provider kind")
+    if not (notify_enabled(profile) if enabled is None else enabled):
         return []
+    collection = "/providers/" + kind
     expected = {name: next(o["sha256"] for o in outputs if o["path"] == path)
                 for name, path in providers.items()}
     pending = list(expected)
@@ -231,14 +240,16 @@ def refresh(root, profile, providers, outputs, *, on_diagnostic=None):
     phase = "Controller 設定"
     try:
         endpoint = normalize_url(profile.get("controller_url", DEFAULT_URL))
-        state_path = root / ACK_STATE
-        try:
-            state = json.loads(state_path.read_text(encoding="utf-8"))
-            ack = state.get("ack", {}) if state.get("endpoint") == endpoint else {}
-            if not isinstance(ack, dict):
+        state_path = root / (ACK_STATE if kind == "rules" else "tools/local-proxy-controller-state.json")
+        ack = {}
+        if cache_ack:
+            try:
+                state = json.loads(state_path.read_text(encoding="utf-8"))
+                ack = state.get("ack", {}) if state.get("endpoint") == endpoint else {}
+                if not isinstance(ack, dict):
+                    ack = {}
+            except (OSError, ValueError, AttributeError):
                 ack = {}
-        except (OSError, ValueError, AttributeError):
-            ack = {}
         pending = [name for name, sha in expected.items() if ack.get(name) != sha]
         if not pending:
             return []
@@ -246,8 +257,8 @@ def refresh(root, profile, providers, outputs, *, on_diagnostic=None):
         secret = unprotect_secret(profile.get("controller_secret_dpapi", ""))
         phase = "CA 與 TLS 設定"
         opener = _opener()
-        phase = "GET /providers/rules"
-        active = _request(opener, endpoint + "/providers/rules", secret, "GET")["providers"]
+        phase = "GET " + collection
+        active = _request(opener, endpoint + collection, secret, "GET")["providers"]
         for name in list(pending):
             provider = active.get(name, {})
             if provider.get("vehicleType") != "File":
@@ -257,10 +268,11 @@ def refresh(root, profile, providers, outputs, *, on_diagnostic=None):
                 continue
             try:
                 step = "PUT"
-                _request(opener, endpoint + "/providers/rules/" + quote(name, safe=""), secret, "PUT")
-                step = "儲存通知狀態"
-                ack[name] = expected[name]
-                _save_state(state_path, {"endpoint": endpoint, "ack": ack})
+                _request(opener, endpoint + collection + "/" + quote(name, safe=""), secret, "PUT")
+                if cache_ack:
+                    step = "儲存通知狀態"
+                    ack[name] = expected[name]
+                    _save_state(state_path, {"endpoint": endpoint, "ack": ack})
                 pending.remove(name)
                 print(f"Controller {name}: updated")
             except Exception as exc:

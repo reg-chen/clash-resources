@@ -8,7 +8,7 @@ from pathlib import Path
 from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
-import mrs_controller as controller
+import controller
 
 
 class ControllerTests(unittest.TestCase):
@@ -108,6 +108,21 @@ class ControllerTests(unittest.TestCase):
             count = len(calls)
             self.assertEqual(controller.refresh(root, profile, providers, outputs), [])
             self.assertEqual(len(calls), count)
+
+    def test_proxy_refresh_uses_proxy_endpoint_and_does_not_create_ack_state(self):
+        providers = {"warp-local": "providers/warp.yaml"}
+        outputs = [{"path": "providers/warp.yaml", "sha256": "sample"}]
+        profile = {"notify_controller": False, "notify_warp_controller": True}
+        with tempfile.TemporaryDirectory() as folder, \
+             mock.patch.object(controller, "_opener"), \
+             mock.patch.object(controller, "_request",
+                               side_effect=[{"providers": {"warp-local": {"vehicleType": "File"}}}, None]) as request:
+            root = Path(folder)
+            self.assertEqual(controller.refresh(root, profile, providers, outputs, kind="proxies",
+                                                enabled=True, cache_ack=False), [])
+            self.assertEqual(request.call_args_list[0].args[1], controller.DEFAULT_URL + "/providers/proxies")
+            self.assertEqual(request.call_args_list[1].args[1], controller.DEFAULT_URL + "/providers/proxies/warp-local")
+            self.assertFalse(list(root.iterdir()))
 
     def test_diagnostics_safe_and_specific(self):
         error = urllib.error.HTTPError(controller.DEFAULT_URL, 401, "secret-not-for-log", {}, None)

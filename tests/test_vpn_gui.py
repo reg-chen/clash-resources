@@ -254,10 +254,31 @@ class ProviderDispatchTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             fake = SimpleNamespace(generate_warp=mock.Mock(
                 return_value=Path(tmp) / "providers" / "warp.yaml"))
-            with mock.patch.object(gui.core, "load_sibling", return_value=fake):
+            with mock.patch.object(gui.core, "load_sibling", return_value=fake), \
+                 mock.patch.object(gui, "notify_warp", return_value=[]):
                 gui.generate_provider(options(provider="warp", out_dir=tmp,
                                               openvpn=False, wireguard=True))
             fake.generate_warp.assert_called_once_with(out_dir=Path(tmp))
+
+    def test_warp_notification_opt_in_and_shared_credentials(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            target = root / "providers" / "warp.yaml"
+            target.parent.mkdir()
+            target.write_text("mock", encoding="utf-8")
+            with mock.patch.object(gui.local_mrs, "load_profile", return_value={}), \
+                 mock.patch.object(gui.controller, "refresh") as refresh:
+                self.assertEqual(gui.notify_warp(target), [])
+                refresh.assert_not_called()
+            profile = {"notify_controller": False, "notify_warp_controller": True,
+                       "controller_url": "https://localhost:9443", "controller_secret_dpapi": "encoded"}
+            with mock.patch.object(gui.local_mrs, "load_profile", return_value=profile), \
+                 mock.patch.object(gui.controller, "refresh", return_value=["warp-local"]) as refresh:
+                self.assertEqual(gui.notify_warp(target), ["warp-local"])
+                self.assertEqual(refresh.call_args.args[1], profile)
+                self.assertEqual(refresh.call_args.kwargs["kind"], "proxies")
+                self.assertTrue(refresh.call_args.kwargs["enabled"])
+                self.assertFalse(refresh.call_args.kwargs["cache_ack"])
 
     def test_surfshark_wireguard_still_unsupported(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -278,7 +299,8 @@ class ScheduledWarpTests(unittest.TestCase):
             out_dir = Path(tmp)
             fake = SimpleNamespace(generate_warp=mock.Mock(
                 return_value=out_dir / "providers" / "warp.yaml"))
-            with mock.patch.object(gui.core, "load_sibling", return_value=fake):
+            with mock.patch.object(gui.core, "load_sibling", return_value=fake), \
+                 mock.patch.object(gui, "notify_warp", return_value=[]):
                 code = gui.run_warp_cli(["--warp", "--out-dir", str(out_dir)])
             self.assertEqual(code, 0)
             fake.generate_warp.assert_called_once_with(out_dir=out_dir, timeout=15.0)

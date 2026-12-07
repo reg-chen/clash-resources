@@ -26,7 +26,7 @@ import safe_paths
 import uwp_loopback
 import local_mrs
 import mrs_schedule
-import mrs_controller
+import controller
 
 def exe_license_text() -> str:
     """Load notices embedded in this executable at build time."""
@@ -105,6 +105,22 @@ def validate_generation(options: dict) -> list[str]:
     return errors
 
 
+def notify_warp(target):
+    """Notify the local proxy provider, without changing generation success."""
+    try:
+        profile = local_mrs.load_profile()
+        if not profile.get("notify_warp_controller", False):
+            return []
+        target = Path(target)
+        relative = "providers/warp.yaml"
+        outputs = [{"path": relative, "sha256": local_mrs.file_digest(target)}]
+        return controller.refresh(target.parent.parent, profile, {"warp-local": relative},
+                                  outputs, kind="proxies", enabled=True, cache_ack=False)
+    except Exception as exc:
+        print("[WARN] Controller: " + controller.describe_error(exc))
+        return ["warp-local"]
+
+
 def generate_provider(options: dict) -> Path:
     """Keep provider behavior independent of the GUI toolkit."""
     provider = options["provider"]
@@ -143,6 +159,11 @@ def generate_provider(options: dict) -> Path:
         wg = core.load_sibling("warp-wireguard-generator.py", "warp_wireguard_generator_gui")
         target = wg.generate_warp(out_dir=out_dir)
         print(f"[OK] Cloudflare WARP 完成：{target}")
+        pending = notify_warp(target)
+        if pending:
+            print("[WARN] WARP 已生成；Controller 通知待重試：" + ", ".join(pending))
+        if options.get("on_controller_pending") is not None:
+            options["on_controller_pending"](pending)
     else:
         raise ValueError(f"未知 provider：{provider}")
     return out_dir
@@ -816,10 +837,11 @@ class MainWindow(ctk.CTk):
         self.mrs_exe = tk.StringVar(value=profile.get("mihomo", ""))
         self.mrs_hours = tk.StringVar(value=str(profile.get("hours", 2)))
         self.mrs_status = tk.StringVar(value="本機建置；不會上傳規則。")
-        self.mrs_notify = tk.BooleanVar(value=profile.get("notify_mihomo", True))
-        self.mrs_controller_url = tk.StringVar(value=profile.get("controller_url", mrs_controller.DEFAULT_URL))
+        self.mrs_notify = tk.BooleanVar(value=profile.get("notify_controller", profile.get("notify_mihomo", True)))
+        self.warp_notify = tk.BooleanVar(value=profile.get("notify_warp_controller", False))
+        self.mrs_controller_url = tk.StringVar(value=profile.get("controller_url", controller.DEFAULT_URL))
         try:
-            secret = mrs_controller.unprotect_secret(profile.get("controller_secret_dpapi", ""))
+            secret = controller.unprotect_secret(profile.get("controller_secret_dpapi", ""))
         except RuntimeError:
             secret = ""
             self.mrs_status.set("Controller Secret 無法解密，請重新輸入。")
@@ -842,8 +864,11 @@ class MainWindow(ctk.CTk):
         self.mrs_hours_entry = ui_entry(form, textvariable=self.mrs_hours, width=8)
         self.mrs_hours_entry.grid(row=2, column=1, sticky="w", pady=4)
         ui_label(form, text=f"{local_mrs.MIN_HOURS}–{local_mrs.MAX_HOURS} 小時").grid(row=2, column=2, sticky="w")
-        ui_check(form, text="建置後通知 Mihomo（含排程）", variable=self.mrs_notify).grid(row=3, column=0, columnspan=3, sticky="w", pady=3)
-        ui_label(form, text="Controller URL").grid(row=4, column=0, sticky="w")
+        notifications = ui_frame(form)
+        notifications.grid(row=3, column=0, columnspan=3, sticky="w", pady=3)
+        ui_check(notifications, text="MRS 建置後通知", variable=self.mrs_notify).pack(side="left", padx=(0, 12))
+        ui_check(notifications, text="WARP 生成後通知", variable=self.warp_notify).pack(side="left")
+        ui_label(form, text="Controller URL（共用）").grid(row=4, column=0, sticky="w")
         ui_entry(form, textvariable=self.mrs_controller_url).grid(row=4, column=1, columnspan=2, sticky="ew", pady=3)
         ui_label(form, text="Secret（選填）").grid(row=5, column=0, sticky="w")
         self.mrs_secret_entry = ui_entry(form, textvariable=self.mrs_secret, show="●")
@@ -881,9 +906,10 @@ class MainWindow(ctk.CTk):
         profile = {"sources": [name for name, var in self.mrs_vars.items() if var.get()],
                    "directory": self.mrs_directory.get().strip(), "mihomo": self.mrs_exe.get().strip(),
                    "hours": int(self.mrs_hours.get()),
-                   "notify_mihomo": self.mrs_notify.get(),
+                   "notify_controller": self.mrs_notify.get(),
+                   "notify_warp_controller": self.warp_notify.get(),
                    "controller_url": self.mrs_controller_url.get().strip(),
-                   "controller_secret_dpapi": mrs_controller.protect_secret(self.mrs_secret.get())}
+                   "controller_secret_dpapi": controller.protect_secret(self.mrs_secret.get())}
         if profile["directory"]:
             root = Path(profile["directory"]).expanduser().resolve()
             if local_mrs.needs_takeover(root):
@@ -1171,17 +1197,19 @@ class MainWindow(ctk.CTk):
                 with contextlib.redirect_stdout(stream), contextlib.redirect_stderr(stream):
                     print(f"[INFO] Provider: {options['provider']}")
                     print(f"[INFO] 輸出目錄: {options['out_dir']}")
+                    pending = []
+                    options["on_controller_pending"] = pending.extend
                     target = generate_provider(options)
-                    print("[OK] 全部完成。")
+                    print("[OK] 檔案生成完成。")
                 stream.flush()
-                self.events.put(("generate_finished", (True, str(target))))
+                self.events.put(("generate_finished", (True, str(target), pending)))
             except Exception as exc:
                 stream.flush()
                 self.events.put(("log", traceback.format_exc().rstrip()))
                 self.events.put(("generate_finished", (False, str(exc))))
         threading.Thread(target=worker, daemon=True, name="generate-provider").start()
 
-    def _generation_finished(self, ok, detail):
+    def _generation_finished(self, ok, detail, pending=None):
         self.running = False
         self.run_button.configure(state="normal")
         self.safe_check.configure(state="normal")
@@ -1196,7 +1224,11 @@ class MainWindow(ctk.CTk):
                         if changed else "\nSAFE_PATHS 已包含此目錄。")
             except Exception as exc:
                 messagebox.showwarning("SAFE_PATHS 未更新", str(exc), parent=self)
-        if ok:
+        if ok and pending:
+            messagebox.showwarning("Controller 通知待重試",
+                                   f"輸出完成：\n{detail}{note}\n\n尚未確認重新載入："
+                                   + ", ".join(pending) + "\n詳細原因請見 Log。", parent=self)
+        elif ok:
             messagebox.showinfo("完成", f"輸出完成：\n{detail}{note}", parent=self)
         else:
             messagebox.showerror("失敗", detail, parent=self)
@@ -1513,6 +1545,10 @@ def run_warp_cli(argv: list[str]) -> int:
                     warp = core.load_sibling("warp-wireguard-generator.py", "warp_wireguard_generator_cli")
                     result = warp.generate_warp(out_dir=args.out_dir, timeout=args.timeout)
                     print(f"[OK] {result}", flush=True)
+                    pending = notify_warp(result)
+                    if pending:
+                        print("[WARN] WARP 已生成；Controller 通知待重試：" + ", ".join(pending))
+                        return 3
                     return 0
                 except Exception:
                     traceback.print_exc()

@@ -17,7 +17,7 @@ from pathlib import Path
 from mrs_build import build, fetch_source_bytes
 from mrs_provenance import raw_source_parts, verify_source_snapshots
 from mrs_ip import FEODO_URL
-import mrs_controller
+import controller
 import mrs_compiler
 
 TASK_NAME = "Clash Local MRS Refresh"
@@ -52,10 +52,12 @@ def load_profile():
     if not path.exists():
         return {"sources": [s["name"] for s in catalog() if s.get("distribution", "public") == "public"],
                 "directory": DEFAULT_ROOT, "mihomo": "",
-                "hours": 2, "notify_mihomo": True, "controller_url": mrs_controller.DEFAULT_URL}
+                "hours": 2, "notify_controller": True, "notify_warp_controller": False,
+                "controller_url": controller.DEFAULT_URL}
     profile = json.loads(path.read_text(encoding="utf-8"))
-    profile.setdefault("notify_mihomo", True)
-    profile.setdefault("controller_url", mrs_controller.DEFAULT_URL)
+    profile.setdefault("notify_controller", profile.get("notify_mihomo", True))
+    profile.setdefault("notify_warp_controller", False)
+    profile.setdefault("controller_url", controller.DEFAULT_URL)
     return profile
 
 
@@ -98,8 +100,8 @@ def validate(profile):
         raise ValueError("本機輸出不可位於 Git 工作樹內。")
     if needs_takeover(root) and profile.get("takeover_root") != str(root):
         raise ValueError("輸出目錄已有 MRS；須先切換為 file provider 並確認接管。")
-    if profile.get("notify_mihomo", False):
-        mrs_controller.normalize_url(profile.get("controller_url", mrs_controller.DEFAULT_URL))
+    if controller.notify_enabled(profile) or profile.get("notify_warp_controller", False):
+        controller.normalize_url(profile.get("controller_url", controller.DEFAULT_URL))
     return selected, root, exe.resolve() if exe is not None else None
 
 
@@ -332,13 +334,13 @@ def _run(profile, selected, root, work, *, on_notify=None, on_diagnostic=None, o
 
     def notify(root, outputs):
         try:
-            pending = mrs_controller.refresh(root, profile, PROVIDERS, outputs, on_diagnostic=on_diagnostic)
+            pending = controller.refresh(root, profile, PROVIDERS, outputs, on_diagnostic=on_diagnostic)
         except Exception as exc:
-            message = f"Controller refresh pending: {mrs_controller.describe_error(exc)}"
+            message = f"Controller refresh pending: {controller.describe_error(exc)}"
             print(message)
             if on_diagnostic is not None:
                 on_diagnostic(message)
-            pending = list(PROVIDERS) if profile.get("notify_mihomo", False) else []
+            pending = list(PROVIDERS) if controller.notify_enabled(profile) else []
         if on_notify is not None:
             on_notify(pending)
     exe = mrs_compiler.resolve(profile)
