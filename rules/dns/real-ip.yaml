@@ -6,7 +6,6 @@ payload:
   - "time.*.com"
   - "ntp.*.com"
   - "+.pool.ntp.org"
-  - "+.pphosted.com"
   - "+.google.com"
   - "+.googleapis.com"
   - "+.gstatic.com"
