@@ -1,5 +1,5 @@
 // Clash Party JavaScript override
-// v20: runtime policy consumes generator-owned topology and presentation metadata.
+// v21: shared vendor rendering; each vendor owns its exact endpoint topology.
 // Generators canonicalize provider source names into shared location paths;
 // this override only renders policy from those generated paths.
 
@@ -439,24 +439,36 @@ function flagFilter(countries) {
   return Array.from(countries).sort().map(locationFlagEmoji).join('|');
 }
 
+// Only protocols belonging to the SAME vendor contribute to its locations.
+// A country code is presentation/selection metadata, never an endpoint identity.
+function defineVendor(definition) {
+  const protocols = definition.protocols.map((protocol) => ({
+    ...protocol,
+    paths: new Set(protocol.paths),
+  }));
+  return {
+    ...definition,
+    protocols,
+    locations: buildLocations(definition.key, ...protocols.map((protocol) => protocol.paths)),
+  };
+}
+
 const VENDOR_DEFS = [
-  {
+  defineVendor({
     key: 'PIA',
     // 推薦圖示（自行使用時取消下一行註解；預設不載入品牌 Logo）
     // icon: 'https://raw.githubusercontent.com/glincker/thesvg/bec352dd80ed68c597d57f3aa599b40eb9ecd4ee/public/icons/private-internet-access/default.svg',
-    locations: buildLocations('PIA', PIA_OV_PATHS, PIA_WG_PATHS),
     protocols: [
-      { toggle: 'x-pia-wireguard', type: 'wireguard', providerPrefix: 'wg-pia', filename: 'pia-wg.yaml', paths: new Set(PIA_WG_PATHS) },
-      { toggle: 'x-pia-openvpn', type: 'openvpn', providerPrefix: 'ov-pia', filename: 'pia-ov.yaml', paths: new Set(PIA_OV_PATHS) },
+      { toggle: 'x-pia-wireguard', type: 'wireguard', providerPrefix: 'wg-pia', filename: 'pia-wg.yaml', paths: PIA_WG_PATHS },
+      { toggle: 'x-pia-openvpn', type: 'openvpn', providerPrefix: 'ov-pia', filename: 'pia-ov.yaml', paths: PIA_OV_PATHS },
     ],
-  },
-  {
+  }),
+  defineVendor({
     key: 'SS',
     // 推薦圖示（自行使用時取消下一行註解；預設不載入品牌 Logo）
     // icon: 'https://raw.githubusercontent.com/glincker/thesvg/bec352dd80ed68c597d57f3aa599b40eb9ecd4ee/public/icons/surfshark/default.svg',
-    locations: buildLocations('SS', SURFSHARK_OV_PATHS),
     protocols: [
-      { toggle: 'x-ss-openvpn', type: 'openvpn', providerPrefix: 'ov-ss', filename: 'surfshark-ov.yaml', paths: new Set(SURFSHARK_OV_PATHS) },
+      { toggle: 'x-ss-openvpn', type: 'openvpn', providerPrefix: 'ov-ss', filename: 'surfshark-ov.yaml', paths: SURFSHARK_OV_PATHS },
     ],
     aggregateProviders: [
       { toggle: 'x-ss-wireguard', bucket: 'hls', name: 'hls-wg-ss', filename: 'hls-wg-ss.yaml' },
@@ -464,7 +476,15 @@ const VENDOR_DEFS = [
       { toggle: 'x-ss-wireguard', bucket: 'asiaExtra', name: 'asia-extra-wg-ss', filename: 'asia-extra-wg-ss.yaml' },
       { toggle: 'x-ss-wireguard', bucket: 'globalExtra', name: 'global-extra-wg-ss', filename: 'global-extra-wg-ss.yaml' },
     ],
-  },
+    // Manually maintained aggregate WG inputs are not endpoint paths.
+    groupPolicy: {
+      allBuckets: ['hls', 'china', 'asiaExtra', 'globalExtra'],
+      regions: {
+        ASIA: { hotOnly: true, buckets: ['hls', 'china', 'asiaExtra'] },
+      },
+      defaultRegion: { buckets: ['globalExtra'], filterCountries: true },
+    },
+  }),
 ];
 
 const MANAGED_TOGGLES = new Set(
@@ -592,37 +612,24 @@ function makeVendorGroup(name, icon, proxies = [], use = []) {
   return group;
 }
 
-function buildPiaVendorGroups(rendered) {
-  if (rendered.activeLocations.length === 0) return [];
-  const groups = [makeVendorGroup('PIA-ALL', rendered.vendor.icon, locationNames(rendered))];
-  for (const [regionName, countries, icon] of REGION_DEFS) {
-    const proxies = regionLocationNames(rendered, countries);
-    if (proxies.length > 0) groups.push(makeVendorGroup(`PIA-${regionName}`, `${ICON_ROOT}/${icon}`, proxies));
-  }
-  return groups;
+function bucketNames(rendered, names = []) {
+  return names.flatMap((name) => bucket(rendered, name));
 }
 
-function buildSurfsharkVendorGroups(rendered) {
-  const wgAsia = [...bucket(rendered, 'hls'), ...bucket(rendered, 'china'), ...bucket(rendered, 'asiaExtra')];
-  const wgAll = [...wgAsia, ...bucket(rendered, 'globalExtra')];
-  if (rendered.activeLocations.length === 0 && wgAll.length === 0) return [];
+// Shared presentation only: each group consumes that vendor's own active
+// locations and explicitly declared aggregate buckets, never another vendor's.
+function buildVendorGroups(rendered) {
+  const { key, icon, groupPolicy = {} } = rendered.vendor;
+  const allUses = bucketNames(rendered, groupPolicy.allBuckets);
+  if (rendered.activeLocations.length === 0 && allUses.length === 0) return [];
 
-  const groups = [makeVendorGroup('SS-ALL', rendered.vendor.icon, locationNames(rendered), wgAll)];
-  const asiaGroup = makeVendorGroup(
-    'SS-ASIA',
-    `${ICON_ROOT}/fluent-emoji-flat/japanese-castle.svg`,
-    regionLocationNames(rendered, ASIA, (location) => location.hot),
-    wgAsia
-  );
-  if (asiaGroup.proxies || asiaGroup.use) groups.push(asiaGroup);
-
-  for (const [regionName, countries, icon] of REGION_DEFS) {
-    if (regionName === 'ASIA') continue;
-    const group = makeVendorGroup(`SS-${regionName}`, `${ICON_ROOT}/${icon}`, regionLocationNames(rendered, countries));
-    if (bucket(rendered, 'globalExtra').length > 0) {
-      group.use = [...bucket(rendered, 'globalExtra')];
-      group.filter = flagFilter(countries);
-    }
+  const groups = [makeVendorGroup(`${key}-ALL`, icon, locationNames(rendered), allUses)];
+  for (const [regionName, countries, regionIcon] of REGION_DEFS) {
+    const policy = groupPolicy.regions?.[regionName] || groupPolicy.defaultRegion || {};
+    const proxies = regionLocationNames(rendered, countries, (location) => !policy.hotOnly || location.hot);
+    const uses = bucketNames(rendered, policy.buckets);
+    const group = makeVendorGroup(`${key}-${regionName}`, `${ICON_ROOT}/${regionIcon}`, proxies, uses);
+    if (uses.length > 0 && policy.filterCountries) group.filter = flagFilter(countries);
     if (group.proxies || group.use) groups.push(group);
   }
   return groups;
@@ -681,7 +688,7 @@ function applyAutomationPolicy(baseGroups, pia, ss) {
   const ssAsia = regionLocationNames(ss, ASIA, (location) => location.hot);
   const ssHls = regionLocationNames(ss, HLS, (location) => location.hot);
 
-  const ssWgAsia = [...bucket(ss, 'hls'), ...bucket(ss, 'china'), ...bucket(ss, 'asiaExtra')];
+  const ssWgAsia = bucketNames(ss, ss.vendor.groupPolicy.regions.ASIA.buckets);
   const asiaProxies = [...piaAsia, ...ssAsia];
   const hlsProxies = [...piaHls, ...ssHls];
 
@@ -744,6 +751,7 @@ function main(config) {
   const renderedByVendor = Object.fromEntries(
     VENDOR_DEFS.map((vendor) => [vendor.key, renderVendor(vendor, flags, checksByVendor[vendor.key])])
   );
+  const renderedVendors = Object.values(renderedByVendor);
   const pia = renderedByVendor.PIA;
   const ss = renderedByVendor.SS;
 
@@ -753,7 +761,7 @@ function main(config) {
   const baseProviders = Object.fromEntries(
     Object.entries(existingProviders).filter(([name]) => !isManagedProviderName(name))
   );
-  config['proxy-providers'] = { ...pia.providers, ...ss.providers, ...baseProviders };
+  config['proxy-providers'] = Object.assign({}, ...renderedVendors.map((vendor) => vendor.providers), baseProviders);
 
   const existingGroups = Array.isArray(config['proxy-groups']) ? config['proxy-groups'] : [];
   const baseGroups = existingGroups.filter((group) =>
@@ -768,12 +776,11 @@ function main(config) {
   applyAutomationPolicy(baseGroups, pia, ss);
   const areaGroups = buildAreaGroups(pia, ss, checksByVendor);
   applyAreaPolicy(baseGroups, areaGroups);
-  const vendorGroups = [...buildPiaVendorGroups(pia), ...buildSurfsharkVendorGroups(ss)];
+  const vendorGroups = renderedVendors.flatMap(buildVendorGroups);
   applyRouteGroupPolicy(baseGroups, vendorGroups);
 
   config['proxy-groups'] = [
-    ...pia.endpointGroups,
-    ...ss.endpointGroups,
+    ...renderedVendors.flatMap((vendor) => vendor.endpointGroups),
     ...areaGroups,
     ...baseGroups,
     ...vendorGroups,

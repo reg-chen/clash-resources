@@ -148,3 +148,81 @@ if (process.env.VPN_POLICY_CASES) {
   fs.writeFileSync(process.env.VPN_POLICY_CASES, JSON.stringify(policyCases, null, 2));
 }
 console.log('PASS: both OpenVPN vendors share keepalive policy; WireGuard is unaffected');
+
+// Different endpoint cardinalities must remain vendor-local: PIA India is one
+// country endpoint while SS India has two city endpoints. Even identical city
+// paths across vendors must produce distinct provider/group identities.
+function sourceWithTopology(original, topology) {
+  for (const [name, paths] of Object.entries(topology)) {
+    const declaration = new RegExp('const ' + name + ' = \\[[\\s\\S]*?\\];');
+    assert.ok(declaration.test(original), 'missing generated array: ' + name);
+    original = original.replace(declaration, () => 'const ' + name + ' = ' + JSON.stringify(paths) + ';');
+  }
+  return original;
+}
+
+const asymmetricContext = vm.createContext({});
+vm.runInContext(sourceWithTopology(source, {
+  PIA_OV_PATHS: ['TW', 'IN', 'CN', 'FR', 'DE\\berlin', 'US\\denver'],
+  PIA_WG_PATHS: ['DE\\berlin', 'JP\\tokyo'],
+  SURFSHARK_OV_PATHS: ['TW', 'IN\\delhi', 'IN\\mumbai', 'TH', 'FR\\paris', 'FR\\marseille', 'DE\\berlin'],
+}) + '\nglobalThis.api = {main, VENDOR_DEFS};', asymmetricContext);
+const asymmetricMain = asymmetricContext.api.main;
+const asymBase = ['PROXY', 'AREA-COMBINE', 'AUTO-FAST', 'AUTO-SAFE', 'LB-HLS',
+  'LB-STICKY', 'LB-ROBIN', 'LB-CONSISTENT', 'HLS-PROXY', 'DRM-PROXY', 'BANKGOV-PROXY'];
+function asymmetricConfig(mask) {
+  return {'x-vpn-provider-override':true, ...flags(mask),
+    'proxy-groups': asymBase.map(name => ({name, type:'select', proxies:['REJECT']}))};
+}
+const plain = value => JSON.parse(JSON.stringify(value));
+for (let mask = 0; mask < 16; mask++) {
+  const result = asymmetricMain(asymmetricConfig(mask));
+  validate(result);
+  const groups = result['proxy-groups'];
+  const byName = name => groups.find(g => g.name === name);
+  const byPrefix = prefix => Object.keys(result['proxy-providers']).filter(name => name.startsWith(prefix));
+  const expected = {
+    'ov-pia-': ['tw','in','cn','fr','de-berlin','us-denver'],
+    'wg-pia-': ['de-berlin','jp-tokyo'],
+    'ov-ss-': ['tw','in-delhi','in-mumbai','th','fr-paris','fr-marseille','de-berlin'],
+  };
+  for (const [prefix, ids] of Object.entries(expected)) {
+    const bit = {'ov-pia-':1,'wg-pia-':2,'ov-ss-':4}[prefix];
+    assert.deepEqual(byPrefix(prefix).sort(), (mask & bit ? ids.map(id=>prefix+id) : []).sort());
+  }
+  const allPia = byName('PIA-ALL');
+  const allSS = byName('SS-ALL');
+  for (const [group, vendor] of [[allPia,'PIA'],[allSS,'SS']]) {
+    if (group) for (const name of group.proxies || []) {
+      assert.ok(name.includes(' '+vendor+'-'), 'cross-vendor endpoint: '+name);
+    }
+  }
+  const india = groups.find(g => g.name.includes(' AREA-IN('));
+  assert.equal(!!india, !!((mask & 1) && (mask & 4)));
+  if (india) {
+    assert.deepEqual(plain(india.proxies), [
+      '🇮🇳 SS-IN(印度-德里)', '🇮🇳 SS-IN(印度-孟買)', '🇮🇳 PIA-IN(印度)',
+    ]);
+    assert.equal(india.proxies.length, 3);
+    assert.ok(!groups.some(g=>g.name.includes(' AREA-CN(') || g.name.includes(' AREA-TH(')));
+  }
+  if ((mask & 1) && (mask & 2)) {
+    const berlin = groups.filter(g=>g.name === '🇩🇪 PIA-DE(德國-柏林)');
+    assert.equal(berlin.length, 1);
+    assert.deepEqual(plain(berlin[0].use), ['wg-pia-de-berlin','ov-pia-de-berlin']);
+  }
+  if ((mask & 1) && (mask & 4)) {
+    const berlin = groups.filter(g=>g.name.includes('-DE(德國-柏林)'));
+    assert.equal(berlin.length, 2, 'shared city across vendors stays separate');
+  }
+  if (mask & 8) {
+    assert.deepEqual(plain(allSS.use), ['hls-wg-ss','china-wg-ss','asia-extra-wg-ss','global-extra-wg-ss']);
+    assert.deepEqual(plain(byName('SS-ASIA').use), ['hls-wg-ss','china-wg-ss','asia-extra-wg-ss']);
+    assert.deepEqual(plain(byName('SS-EUROPE').use), ['global-extra-wg-ss']);
+    assert.ok(byName('SS-EUROPE').filter);
+  }
+  const once = JSON.stringify(result);
+  Object.assign(result, {'x-vpn-provider-override':true}, flags(mask));
+  assert.equal(JSON.stringify(asymmetricMain(result)), once);
+}
+console.log('PASS: asymmetric vendor topology, exact city identity, area membership and aggregate WG isolation');
