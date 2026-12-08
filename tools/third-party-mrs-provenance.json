@@ -227,6 +227,20 @@
     },
     {
       "format": "text",
+      "name": "security-hoster",
+      "output_paths": [
+        "rules/security/mrs/combined.mrs"
+      ],
+      "pinned_source_url": "https://raw.githubusercontent.com/hagezi/dns-blocklists/86662c9ec1d8a3e271639e0a0b0bfa7067dd9a2b/wildcard/hoster-onlydomains.txt",
+      "source_commit_sha": "86662c9ec1d8a3e271639e0a0b0bfa7067dd9a2b",
+      "source_commit_url": "https://github.com/hagezi/dns-blocklists/commit/86662c9ec1d8a3e271639e0a0b0bfa7067dd9a2b",
+      "source_sha256": "aebe38fd8b85d31ffc81d5a0cd9812a588420bfe796b18f56c85a6db6ce6c012",
+      "source_size_bytes": 17044,
+      "source_snapshot_path": "sources/mrs/security-hoster.txt",
+      "source_url": "https://raw.githubusercontent.com/hagezi/dns-blocklists/main/wildcard/hoster-onlydomains.txt"
+    },
+    {
+      "format": "text",
       "name": "security-ip-feodo",
       "output_paths": [
         "rules/security/mrs/combined-ip.mrs"
@@ -275,11 +289,11 @@
         "rules/security/mrs/combined-ip.mrs",
         "rules/security/mrs/combined.mrs"
       ],
-      "pinned_source_url": "https://raw.githubusercontent.com/MetaMask/eth-phishing-detect/a22763242e0e7541eb96358b3ee4a08cdc624b4e/src/config.json",
-      "source_commit_sha": "a22763242e0e7541eb96358b3ee4a08cdc624b4e",
-      "source_commit_url": "https://github.com/MetaMask/eth-phishing-detect/commit/a22763242e0e7541eb96358b3ee4a08cdc624b4e",
-      "source_sha256": "85c83b1a3e2062d5632a3976bf8a33850822367e0f594c64a3b24b3f4b1a45e3",
-      "source_size_bytes": 3618918,
+      "pinned_source_url": "https://raw.githubusercontent.com/MetaMask/eth-phishing-detect/50fa5dbaec5345384594c8637f6488d0ca949a35/src/config.json",
+      "source_commit_sha": "50fa5dbaec5345384594c8637f6488d0ca949a35",
+      "source_commit_url": "https://github.com/MetaMask/eth-phishing-detect/commit/50fa5dbaec5345384594c8637f6488d0ca949a35",
+      "source_sha256": "30410724c64adcf4941577abbb323de555731f236860d6cc0faa06d09674b24e",
+      "source_size_bytes": 3617906,
       "source_snapshot_path": "sources/mrs/security-metamask.json",
       "source_url": "https://raw.githubusercontent.com/MetaMask/eth-phishing-detect/main/src/config.json"
     },
@@ -303,13 +317,13 @@
       "output_paths": [
         "rules/security/mrs/combined.mrs"
       ],
-      "pinned_source_url": "https://raw.githubusercontent.com/hagezi/dns-blocklists/86662c9ec1d8a3e271639e0a0b0bfa7067dd9a2b/wildcard/tif.medium-onlydomains.txt",
+      "pinned_source_url": "https://raw.githubusercontent.com/hagezi/dns-blocklists/86662c9ec1d8a3e271639e0a0b0bfa7067dd9a2b/wildcard/tif-onlydomains.txt",
       "source_commit_sha": "86662c9ec1d8a3e271639e0a0b0bfa7067dd9a2b",
       "source_commit_url": "https://github.com/hagezi/dns-blocklists/commit/86662c9ec1d8a3e271639e0a0b0bfa7067dd9a2b",
-      "source_sha256": "f635b753b3e900468c6414a7a59f3fb59147533fe07db7e500c4ba420870ddd5",
-      "source_size_bytes": 4599689,
+      "source_sha256": "7d465cc668f1feb34e3b69c3e4a39343884b052a0c0a1b35f78b997d19d83fac",
+      "source_size_bytes": 14652166,
       "source_snapshot_path": "sources/mrs/security-threat.txt",
-      "source_url": "https://raw.githubusercontent.com/hagezi/dns-blocklists/main/wildcard/tif.medium-onlydomains.txt"
+      "source_url": "https://raw.githubusercontent.com/hagezi/dns-blocklists/main/wildcard/tif-onlydomains.txt"
     }
   ],
   "outputs": [
@@ -335,8 +349,8 @@
     },
     {
       "path": "rules/security/mrs/combined.mrs",
-      "sha256": "c38b6dddc0439f215fb182d5cbe41f684e4af1cb996c885f56d8a5c74472178b",
-      "size_bytes": 6389410
+      "sha256": "ff6ed0f2a66077cd075b706bac01df54cd1ed70bcd47d7bf8bd63d91959ab891",
+      "size_bytes": 9767518
     }
   ],
   "schema": 2
