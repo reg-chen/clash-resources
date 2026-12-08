@@ -2,11 +2,10 @@
 # Clash domain wildcard syntax (not DOMAIN-WILDCARD syntax).
 # BANKGOV is referenced separately by each profile.
 payload:
-  - "+.lan"
-  - "+.local"
   - "+.arpa"
   - "time.*.com"
   - "ntp.*.com"
+  - "+.pool.ntp.org"
   - "+.pphosted.com"
   - "+.google.com"
   - "+.googleapis.com"
