@@ -452,6 +452,7 @@ rules:
   # ⛔ Confirmed blocks (before DIRECT)
   # =====================================================================
   - RULE-SET,reject-confirmed,REJECT
+  - RULE-SET,network-ports,REJECT
 
   # =====================================================================
   # 🟩 DIRECT / PROXY 可切換
@@ -478,8 +479,6 @@ rules:
   - RULE-SET,combined-security,REJECT
   - RULE-SET,combined-security-ip,REJECT,no-resolve
 
-  # 🟥 Network Ports（獨立 classical 規則）
-  - RULE-SET,network-ports,REJECT
 
   # =====================================================================
   # 🟩 WebView2

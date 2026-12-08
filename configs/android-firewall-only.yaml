@@ -125,6 +125,7 @@ rule-providers:
     path: private.yaml
 rules:
 - RULE-SET,reject-confirmed,REJECT
+- RULE-SET,network-ports,REJECT
 - RULE-SET,direct-dns,DIRECT
 - RULE-SET,direct-android,DIRECT
 - RULE-SET,direct-process,DIRECT
@@ -136,8 +137,6 @@ rules:
 - RULE-SET,route-bankgov,DIRECT,no-resolve
 - RULE-SET,combined-security,REJECT
 - RULE-SET,combined-security-ip,REJECT,no-resolve
-# Network port restrictions (classical)
-- RULE-SET,network-ports,REJECT
 - RULE-SET,combined-privacy,REJECT
 - RULE-SET,combined-ads,REJECT
 - MATCH,DIRECT-DUMMY
@@ -185,76 +184,13 @@ dns:
   enhanced-mode: fake-ip
   fake-ip-range: 198.18.0.1/16
   fake-ip-filter:
+    - "rule-set:route-bankgov"
     - "*.lan"
     - "*.local"
     - "*.arpa"
     - time.*.com
     - ntp.*.com
-    - "*.gov.tw"
-    - "*.gov.taipei"
-    - "*.bot.com.tw"
-    - "*.landbank.com.tw"
-    - "*.tcb-bank.com.tw"
-    - "*.firstbank.com.tw"
-    - "*.hncb.com.tw"
-    - "*.bankchb.com"
-    - "*.megabank.com.tw"
-    - "*.tbb.com.tw"
-    - "*.bok.com.tw"
-    - "*.eximbank.com.tw"
-    - "*.agribank.com.tw"
-    - "*.scsb.com.tw"
-    - "*.cathaybk.com.tw"
-    - "*.fubon.com"
-    - "*.taipeifubon.com.tw"
-    - "*.fubonbank.com.tw"
-    - "*.o-bank.com"
-    - "*.tcbbank.com.tw"
-    - "*.ktb.com.tw"
-    - "*.taipeistarbank.com.tw"
-    - "*.hwataibank.com.tw"
-    - "*.skbank.com.tw"
-    - "*.sunnybank.com.tw"
-    - "*.bop.com.tw"
-    - "*.cotabank.com.tw"
-    - "*.ubot.com.tw"
-    - "*.feib.com.tw"
-    - "*.yuantabank.com.tw"
-    - "*.sinopac.com"
-    - "*.esunbank.com.tw"
-    - "*.kgibank.com.tw"
-    - "*.taishinbank.com.tw"
-    - "*.entiebank.com.tw"
-    - "*.ctbcbank.com"
-    - "*.citibank.com.tw"
-    - "*.sc.com"
-    - "*.hsbc.com.tw"
-    - "*.dbs.com.tw"
-    - "*.nextbank.com.tw"
-    - "*.linebank.com.tw"
-    - "*.rakuten-bank.com.tw"
-    - "*.linepay.com"
-    - "*.linepay.tw"
-    - "*.jkopay.com"
-    - "*.opay.tw"
-    - "*.ezpay.com.tw"
-    - "*.twmp.com.tw"
-    - "*.taiwanpay.com.tw"
-    - "*.easycard.com.tw"
-    - "*.i-pass.com.tw"
-    - "*.icashpay.com.tw"
-    - "*.gamapay.com.tw"
-    - "*.pluspay.com.tw"
-    - "*.pxpayplus.com"
-    - "*.pxpayplus.com.tw"
-    - "*.paypal.com"
-    - "*.paypalobjects.com"
     - "*.pphosted.com"
-    - "*.stripe.com"
-    - "*.stripe.network"
-    - "*.stripeusercontent.com"
-    - applepay.apple.com
-    - ipay.apple.com
     - "+.google.com"
     - "+.googleapis.com"
     - "+.gstatic.com"
