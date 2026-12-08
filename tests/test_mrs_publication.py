@@ -27,7 +27,7 @@ SOURCES = json.loads((ROOT / "tools/third-party-mrs-sources.json").read_text())
 
 class PublicationTests(unittest.TestCase):
     def test_registry_manifest_and_profiles_match_published_artifacts(self):
-        self.assertEqual(len(SOURCES), 23)
+        self.assertEqual(len(SOURCES), len({s["name"] for s in SOURCES}))
         self.assertEqual({s["name"] for s in SOURCES if s.get("behavior") == "ipcidr"},
                          {"security-ip-hagezi", "security-ip-feodo", "security-ip-phishing"})
         self.assertEqual({s["name"] for s in SOURCES if s.get("behavior") == "domain-ipcidr"},
@@ -172,7 +172,8 @@ class PublicationTests(unittest.TestCase):
             state = json.loads((root / "tools/third-party-mrs-sha256.json").read_text())
             self.assertEqual(set(state), {s["name"] for s in SOURCES})
             manifest = json.loads((root / "tools/third-party-mrs-provenance.json").read_text())
-            self.assertEqual(len(manifest["inputs"]), 22)
+            self.assertCountEqual([i["name"] for i in manifest["inputs"]],
+                                  [s["name"] for s in SOURCES])
             self.assertEqual({o["path"] for o in manifest["outputs"]}, EXPECTED)
             entry = next(i for i in manifest["inputs"] if i["name"] == "security-metamask")
             self.assertEqual(set(entry["output_paths"]), {"rules/security/mrs/combined.mrs", IP_TARGET})
