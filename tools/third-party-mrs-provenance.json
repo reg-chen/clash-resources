@@ -303,11 +303,11 @@
         "rules/security/mrs/combined-ip.mrs",
         "rules/security/mrs/combined.mrs"
       ],
-      "pinned_source_url": "https://raw.githubusercontent.com/MetaMask/eth-phishing-detect/00b95311793535c2fe901c9db1168c441a0e7098/src/config.json",
-      "source_commit_sha": "00b95311793535c2fe901c9db1168c441a0e7098",
-      "source_commit_url": "https://github.com/MetaMask/eth-phishing-detect/commit/00b95311793535c2fe901c9db1168c441a0e7098",
-      "source_sha256": "bd77bfd5e2e35a04f6bfbc361e58028ba13cfd28d1928c3d635f91efbdd298e6",
-      "source_size_bytes": 3617948,
+      "pinned_source_url": "https://raw.githubusercontent.com/MetaMask/eth-phishing-detect/761a26eb70496ce28054dca615963305c48c9810/src/config.json",
+      "source_commit_sha": "761a26eb70496ce28054dca615963305c48c9810",
+      "source_commit_url": "https://github.com/MetaMask/eth-phishing-detect/commit/761a26eb70496ce28054dca615963305c48c9810",
+      "source_sha256": "e04f52af3cc02dbc21aefeb97f6e020e46729b2fbcfc46c7d0d5bc232b0e08cf",
+      "source_size_bytes": 3617730,
       "source_snapshot_path": "sources/mrs/security-metamask.json",
       "source_url": "https://raw.githubusercontent.com/MetaMask/eth-phishing-detect/main/src/config.json"
     },
@@ -342,6 +342,24 @@
   ],
   "outputs": [
     {
+      "build_fingerprint": {
+        "builder": {
+          "mrs_build.py": "23d72dedecc4ab02846904688188497bf1660d49d570b90dc829472dad35d9bb",
+          "mrs_ip.py": "28fd73bfef0b06940982d07025f1f6b52a110598d6df0dc334a1c14c18acf5e1",
+          "mrs_merge.py": "284824dd90a96e6dcc533b3728ca09ee420e396d5565828706f1e3a823853a15",
+          "mrs_overlap.py": "69690cc92434cb5a637909f9b35b2d7ccaaf5755be4e7d45484ff8a2b30dcb5c",
+          "mrs_provenance.py": "9b85a27ae16fd1165ba7aae499870d0295faacca12cf950c0ac16542d9af09e5"
+        },
+        "compiler": "5b6644c487e5dffae86b0e0e9bb5cec445579a3a9d03977c09576fee2aeefc01",
+        "entry": {
+          "format": "yaml",
+          "name": "ads-antiad",
+          "source": "https://raw.githubusercontent.com/privacy-protection-tools/anti-AD/master/anti-ad-clash.yaml",
+          "target": "rules/ads/mrs/antiad.mrs"
+        },
+        "schema": 1,
+        "source": "b121cd6fa4960d61f0578fb74b9eadd73a37728b521e1af212cfc9eb9fc7bbf0"
+      },
       "path": "rules/ads/mrs/antiad.mrs",
       "sha256": "912bb9a63cd59f49a66ea22a8ed8a3d7234025a2990ef893df54cef832555f7f",
       "size_bytes": 877229
@@ -363,8 +381,8 @@
     },
     {
       "path": "rules/security/mrs/combined.mrs",
-      "sha256": "f57b401abcec5cde6b3be74c41fbf7b62bdac27fb57c92ffe71f2503e855af3b",
-      "size_bytes": 9813556
+      "sha256": "892f1cb4e981bfcc5be5e98f5a6fecb632378242b99b81c4229680da415924a2",
+      "size_bytes": 9865937
     }
   ],
   "schema": 2
