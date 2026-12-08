@@ -18,6 +18,26 @@ dns:
   enhanced-mode: redir-host
   # Keep the existing range: also used as a reference for the TUN IPv4 address.
   fake-ip-range: 198.18.0.1/16
+  # Used when enhanced-mode is switched to fake-ip.
+  fake-ip-filter-mode: blacklist
+  fake-ip-filter:
+    - "rule-set:route-bankgov"
+    - "+.lan"
+    - "+.local"
+    - "+.arpa"
+    - "time.*.com"
+    - "ntp.*.com"
+    - "+.pphosted.com"
+    - "+.google.com"
+    - "+.googleapis.com"
+    - "+.gstatic.com"
+    - "+.live.com"
+    - "+.microsoftonline.com"
+    - "+.msauth.net"
+    - "+.msftauth.net"
+    - "*.gameguard.co.*"
+    - "*.gnjoy.com.*"
+    - "+.nprotect.com"
   use-hosts: true
   use-system-hosts: true
   respect-rules: true
