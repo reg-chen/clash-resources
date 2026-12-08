@@ -1,10 +1,12 @@
-"""Strict IPv4 host-list compiler; no broad networks or non-global addresses."""
+"""IPv4 host-list compiler with an explicit Spamhaus DROP CIDR parser."""
 import ipaddress
+import json
 import re
 import subprocess
 from pathlib import Path
 
 FEODO_URL = "https://feodotracker.abuse.ch/downloads/ipblocklist_recommended.txt"
+SPAMHAUS_URL = "https://www.spamhaus.org/drop/drop_v4.json"
 IP_TARGET = "rules/security/mrs/combined-ip.mrs"
 
 
@@ -34,6 +36,32 @@ def parse_ip_rules(raw, *, feodo=False):
     return values, excluded
 
 
+def parse_spamhaus_drop(raw):
+    """Validate JSONL rows and trailing metadata; preserve original CIDRs."""
+    rows = [json.loads(line) for line in raw.decode("utf-8-sig").splitlines() if line.strip()]
+    if len(rows) < 2 or not all(isinstance(row, dict) for row in rows):
+        raise ValueError("Invalid or empty Spamhaus DROP feed")
+    meta = rows[-1]
+    if (not meta.get("type") or "cidr" in meta
+            or type(meta.get("timestamp")) not in (int, float)
+            or meta["timestamp"] <= 0
+            or not isinstance(meta.get("copyright"), str) or not meta["copyright"].strip()
+            or ("records" in meta and (type(meta["records"]) is not int or meta["records"] != len(rows) - 1))):
+        raise ValueError("Invalid or incomplete Spamhaus DROP metadata")
+    values = set()
+    for row in rows[:-1]:
+        if row.get("type") is not None or not isinstance(row.get("cidr"), str) or "/" not in row["cidr"]:
+            raise ValueError("Invalid Spamhaus DROP network record")
+        network = ipaddress.IPv4Network(row["cidr"], strict=True)
+        if (network.prefixlen < 8 or not network.is_global or network.is_multicast
+                or network.is_reserved or network.network_address.is_multicast
+                or network.broadcast_address.is_multicast
+                or network.network_address.is_reserved or network.broadcast_address.is_reserved):
+            raise ValueError("Non-global or overly broad Spamhaus DROP network")
+        values.add(str(network))
+    return values, []
+
+
 def build_ip_mrs(root, rules, executable="./mihomo"):
     if not rules:
         raise ValueError("Empty combined security IP rules")
@@ -42,7 +70,7 @@ def build_ip_mrs(root, rules, executable="./mihomo"):
     source = target.with_suffix(".source.tmp")
     pending = target.with_suffix(".mrs.tmp")
     try:
-        source.write_text("\n".join(sorted(rules, key=lambda x: int(ipaddress.IPv4Interface(x).ip))) + "\n",
+        source.write_text("\n".join(sorted(rules, key=lambda x: (int(ipaddress.IPv4Network(x).network_address), ipaddress.IPv4Network(x).prefixlen))) + "\n",
                           encoding="utf-8")
         subprocess.run([executable, "convert-ruleset", "ipcidr", "text",
                         str(source), str(pending)], check=True,

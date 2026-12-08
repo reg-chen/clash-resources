@@ -16,18 +16,19 @@ sys.path.insert(0, str(ROOT / "tools"))
 import mrs_merge
 import mrs_build
 import mrs_provenance
-from mrs_ip import IP_TARGET, FEODO_URL, parse_ip_rules
+from mrs_ip import IP_TARGET, FEODO_URL, SPAMHAUS_URL, parse_ip_rules, parse_spamhaus_drop
 
 CATEGORIES = ("security", "privacy", "ads")
 COMBINED = {f"rules/{c}/mrs/combined.mrs" for c in CATEGORIES}
 STANDALONE = "rules/ads/mrs/antiad.mrs"
 EXPECTED = COMBINED | {STANDALONE, IP_TARGET}
-SOURCES = json.loads((ROOT / "tools/third-party-mrs-sources.json").read_text())
+CATALOG = json.loads((ROOT / "tools/third-party-mrs-sources.json").read_text())
+SOURCES = [s for s in CATALOG if s.get("distribution", "public") == "public"]
 
 
 class PublicationTests(unittest.TestCase):
     def test_registry_manifest_and_profiles_match_published_artifacts(self):
-        self.assertEqual(len(SOURCES), len({s["name"] for s in SOURCES}))
+        self.assertEqual(len(CATALOG), len({s["name"] for s in CATALOG}))
         self.assertEqual({s["name"] for s in SOURCES if s.get("behavior") == "ipcidr"},
                          {"security-ip-hagezi", "security-ip-feodo", "security-ip-phishing"})
         self.assertEqual({s["name"] for s in SOURCES if s.get("behavior") == "domain-ipcidr"},
@@ -49,8 +50,8 @@ class PublicationTests(unittest.TestCase):
                 self.assertEqual(published_inputs, registered_inputs)
             else:
                 # Before the first build of the new source, the published manifest is still valid.
-                self.assertIn(published_inputs, (registered_inputs, registered_inputs - {"security-hoster"},
-                                                 registered_inputs - {"security-metamask", "security-hoster"}))
+                self.assertLessEqual(published_inputs, registered_inputs)
+                self.assertTrue(published_inputs)  # A prior publication may predate new sources.
         for item in manifest["inputs"]:
             category = item["name"].split("-", 1)[0]
             expected = {IP_TARGET} if item["name"].startswith("security-ip-") else {f"rules/{category}/mrs/combined.mrs"}
@@ -97,6 +98,24 @@ class PublicationTests(unittest.TestCase):
                         b'{"blacklist":["bad.example"],"whitelist":["bad.example"]}'):
             with self.assertRaises(ValueError):
                 mrs_merge.parse_metamask_rules(invalid, skipped_invalid=[])
+
+    def test_local_only_feed_validation_and_spamhaus_parser(self):
+        local = {s["name"]: s for s in CATALOG if s.get("distribution") == "local"}
+        self.assertIn("privacy-cname-frogeye", local)
+        self.assertIn("security-ip-spamhaus", local)
+        for item in local.values():
+            mrs_build.validate_source(item)
+            with self.assertRaises(ValueError):
+                mrs_build.validate_source(item, public=True)
+        def feed(cidr="8.8.8.0/24", records=1):
+            return (json.dumps({"cidr": cidr, "sblid": "SBL123"}) + "\n" +
+                    json.dumps({"type": "metadata", "timestamp": 1700000000,
+                                "copyright": "The Spamhaus Project", "records": records})).encode()
+        self.assertEqual(parse_spamhaus_drop(feed()), ({"8.8.8.0/24"}, []))
+        for raw in (feed("10.0.0.0/8"), feed("0.0.0.0/0"), feed("8.8.8.1/24"),
+                    feed("2001:db8::/32"), feed(records=2), b'{"cidr":"8.8.8.0/24"}'):
+            with self.assertRaises(ValueError):
+                parse_spamhaus_drop(raw)
 
     def test_ip_parser_and_empty_feodo(self):
         values, excluded = parse_ip_rules(b"8.8.8.8\n100.83.3.144\n247.16.181.135\n224.0.0.1\n")

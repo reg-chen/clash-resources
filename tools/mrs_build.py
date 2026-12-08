@@ -8,22 +8,47 @@ import subprocess
 import sys
 import urllib.request
 
-from mrs_ip import FEODO_URL, IP_TARGET, parse_ip_rules, build_ip_mrs
+from mrs_ip import FEODO_URL, SPAMHAUS_URL, IP_TARGET, parse_ip_rules, parse_spamhaus_drop, build_ip_mrs
 from mrs_overlap import parse_domain_keys, write_report
 from mrs_merge import CUSTOM_SOURCES, parse_domain_rules, parse_metamask_rules, build_merged_mrs
 from mrs_provenance import pin_source_url, save_source_snapshot, verify_source_snapshots, commit_page, download_bytes, raw_source_parts
 
-def fetch_source_bytes(url, name):
+def fetch_source_bytes(url, name, *, attempts=3):
     req = urllib.request.Request(url, headers={"User-Agent": "clash-resources-mrs-builder/1.0", "Cache-Control": "no-cache"})
-    raw = download_bytes(req, label=f"{name}: upstream download")
+    raw = download_bytes(req, label=f"{name}: upstream download", attempts=attempts)
     if not raw or len(raw) < 10:
         raise RuntimeError(f"Empty or suspicious source: {name}")
     return raw
 
 
+FROGEYE_URL = "https://hostfiles.frogeye.fr/firstparty-trackers.txt"
+
+
+def validate_source(item, *, public=False):
+    """Use one exact allowlist for external feeds; local-only data cannot enter public CI."""
+    url = item["source"]
+    distribution = item.get("distribution", "public")
+    if distribution not in ("public", "local"):
+        raise ValueError("Unknown source distribution")
+    if public and distribution != "public":
+        raise ValueError("Local-only source cannot be published: " + item["name"])
+    if item.get("source_type") == "live":
+        expected = {
+            FEODO_URL: ("security-ip-feodo", "text", "ipcidr", "public"),
+            SPAMHAUS_URL: ("security-ip-spamhaus", "jsonl", "ipcidr", "local"),
+            FROGEYE_URL: ("privacy-cname-frogeye", "text", None, "local"),
+        }.get(url)
+        if expected != (item["name"], item["format"], item.get("behavior"), distribution) or item.get("target"):
+            raise ValueError("Unsupported live MRS source: " + url)
+    else:
+        raw_source_parts(url)
+
+
 def build(root, sources, executable="./mihomo", report_dir=None, *, pin_revisions=True, source_bytes=None):
     if source_bytes is not None and pin_revisions:
         raise ValueError("Prefetched bytes are only supported for unpinned local builds")
+    for item in sources:
+        validate_source(item, public=pin_revisions)
     ROOT = pathlib.Path(root)
     SOURCES = sources
     STATE = ROOT / "tools/third-party-mrs-sha256.json"
@@ -49,8 +74,6 @@ def build(root, sources, executable="./mihomo", report_dir=None, *, pin_revision
         is_mixed = item.get("behavior") == "domain-ipcidr"
         live = item.get("source_type") == "live"
         if live:
-            if not is_ip or url != FEODO_URL:
-                raise ValueError("Unsupported live MRS source: " + url)
             pinned_url, commit_sha = url, None
         elif not pin_revisions:
             raw_source_parts(url)
@@ -103,8 +126,9 @@ def build(root, sources, executable="./mihomo", report_dir=None, *, pin_revision
         provenance_inputs.append(record)
         new[item["name"]] = digest
         if is_ip:
-            values, excluded = parse_ip_rules(raw, feodo=live)
-            print(f"IP {item['name']}: {len(values):,} public IPv4; excluded {len(excluded)} non-global")
+            values, excluded = (parse_spamhaus_drop(raw) if url == SPAMHAUS_URL
+                                else parse_ip_rules(raw, feodo=url == FEODO_URL))
+            print(f"IP {item['name']}: {len(values):,} public IPv4 CIDR entries; excluded {len(excluded)} non-global")
             if excluded:
                 skipped_details.append(f"{item['name']}: excluded {len(excluded)} non-global IPv4: " + ", ".join(excluded[:5]))
             ip_overlap_sets[item["name"]] = values

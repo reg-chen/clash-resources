@@ -16,6 +16,16 @@ import toolkit_log
 
 
 class LocalMrsTests(unittest.TestCase):
+    def test_spamhaus_daily_cache(self):
+        item = next(s for s in local_mrs.catalog() if s["name"] == "security-ip-spamhaus")
+        raw = b'{"cidr":"8.8.8.0/24","sblid":"SBL123"}\n{"type":"metadata","timestamp":1700000000,"copyright":"The Spamhaus Project","records":1}\n'
+        with tempfile.TemporaryDirectory() as folder:
+            with mock.patch.object(local_mrs, "workspace_path", return_value=Path(folder)), \
+                 mock.patch.object(local_mrs, "fetch_source_bytes", return_value=raw) as fetch:
+                self.assertEqual(local_mrs.fetch_inputs([item]), {item["name"]: raw})
+                self.assertEqual(local_mrs.fetch_inputs([item]), {item["name"]: raw})
+                fetch.assert_called_once_with(item["source"], item["name"], attempts=1)
+
     def test_controller_settings_saved_independently_of_mrs_validation(self):
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "local-mrs.json"

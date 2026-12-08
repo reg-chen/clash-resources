@@ -70,7 +70,7 @@ def render_ip(ip_sets: dict[str, set[str]], excluded: dict[str, int]) -> list[st
     lines = [
         f"## SECURITY-IP（聯集 {len(union):,}）",
         "",
-        "統計單位：實際交給 IPv4 MRS 編譯器的去重公網 /32 位址；排除數為非全球可路由等不符合建置政策的原始項目數。",
+        "統計單位：交給 IPv4 MRS 編譯器的公網 CIDR 字串（一般來源為 /32，DROP 保留原網段）；僅計算完全相同的 CIDR，不計算網段涵蓋。排除數為不符合建置政策的原始項目數。",
         "與網域統計分開計算；合法空來源仍列出。",
         "",
         "| 來源 | 有效 IPv4 | 與同組其他來源重疊 | 同組獨有 | 排除項目 |",

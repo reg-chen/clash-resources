@@ -10,13 +10,14 @@ import re
 import shutil
 import sys
 import tempfile
+import time
 import uuid
 from datetime import datetime
 from pathlib import Path
 
-from mrs_build import build, fetch_source_bytes
-from mrs_provenance import raw_source_parts, verify_source_snapshots
-from mrs_ip import FEODO_URL
+from mrs_build import build, fetch_source_bytes, validate_source
+from mrs_provenance import verify_source_snapshots
+from mrs_ip import SPAMHAUS_URL, parse_spamhaus_drop
 import controller
 import mrs_compiler
 import toolkit_log
@@ -302,16 +303,40 @@ def builder_identity():
     return {name: file_digest(Path(__file__).parent / name) for name in names}
 
 
+def fetch_spamhaus_daily(item):
+    # Local MRS run already holds the cross-process build lock. A validated
+    # cache is shared by GUI and scheduled invocations, not by output roots.
+    cache = workspace_path() / "cache"
+    cache.mkdir(parents=True, exist_ok=True)
+    target = cache / "spamhaus-drop-v4.jsonl"
+    attempt = cache / "spamhaus-drop-v4.attempt"
+    now = time.time()
+    if target.is_file() and 0 <= now - target.stat().st_mtime < 86400:
+        raw = target.read_bytes()
+        parse_spamhaus_drop(raw)
+        return raw
+    # Even failed requests must not trigger rapid repeated downloads.
+    if attempt.is_file() and now - attempt.stat().st_mtime < 86400:
+        raise RuntimeError("Spamhaus DROP download already attempted within 24 hours; existing MRS preserved")
+    attempt.touch()
+    raw = fetch_source_bytes(item["source"], item["name"], attempts=1)
+    parse_spamhaus_drop(raw)
+    tmp = target.with_suffix(".tmp")
+    try:
+        tmp.write_bytes(raw)
+        os.replace(tmp, target)
+    finally:
+        tmp.unlink(missing_ok=True)
+    return raw
+
+
 def fetch_inputs(entries):
     data = {}
     for item in entries:
+        validate_source(item)
         url = item["source"]
-        if item.get("source_type") == "live":
-            if item.get("behavior") != "ipcidr" or url != FEODO_URL:
-                raise ValueError("Unsupported live MRS source: " + url)
-        else:
-            raw_source_parts(url)
-        data[item["name"]] = fetch_source_bytes(url, item["name"])
+        data[item["name"]] = (fetch_spamhaus_daily(item) if url == SPAMHAUS_URL
+                              else fetch_source_bytes(url, item["name"]))
     return data
 
 
