@@ -12,6 +12,7 @@ import local_mrs
 import mrs_schedule
 import toolkit_schedule
 import warp_schedule
+import toolkit_log
 
 
 class LocalMrsTests(unittest.TestCase):
@@ -51,6 +52,9 @@ class LocalMrsTests(unittest.TestCase):
                 self.assertEqual(mrs_schedule.scheduler_executable(), root / "Local" / "reg-chen" / "VPN-Network-Toolkit" / "scheduler" / "VPN-Network-Toolkit.exe")
                 self.assertEqual(local_mrs.profile_path().parent, root / "Roaming" / "reg-chen" / "VPN-Network-Toolkit")
                 self.assertEqual(local_mrs.workspace_path(), root / "Local" / "reg-chen" / "VPN-Network-Toolkit" / "local-mrs")
+                logs = root / "Local" / "reg-chen" / "VPN-Network-Toolkit" / "logs"
+                self.assertEqual(local_mrs.log_path(), logs / "local-mrs.log")
+                self.assertEqual(toolkit_log.log_path(toolkit_log.WARP), logs / "warp-generator.log")
 
     def test_schedule_copy_and_transaction_contract(self):
         script = mrs_schedule._SCRIPT
@@ -225,7 +229,8 @@ class LocalMrsTests(unittest.TestCase):
                 on_diagnostic("GET /providers/rules: HTTP 401")
                 on_notify(["combined-security"])
                 return root
-            with mock.patch.object(local_mrs, "workspace_path", return_value=appdata), \
+            with mock.patch.dict(toolkit_log.os.environ, {"LOCALAPPDATA": str(appdata)}), \
+                 mock.patch.object(local_mrs, "workspace_path", return_value=appdata), \
                  mock.patch.object(local_mrs, "validate", return_value=([], output, None)), \
                  mock.patch.object(local_mrs, "_run", side_effect=pending_run):
                 pending, diagnostics = [], []
@@ -252,6 +257,7 @@ class LocalMrsTests(unittest.TestCase):
             raw = {s["name"]: b"source.example\n" for s in local_mrs.catalog()}
             self.addCleanup(mock.patch.stopall)
             appdata = base / "appdata"
+            mock.patch.dict(toolkit_log.os.environ, {"LOCALAPPDATA": str(appdata)}).start()
             mock.patch.object(local_mrs, "workspace_path", return_value=appdata).start()
             mock.patch.object(local_mrs, "fetch_inputs", side_effect=lambda entries: {s["name"]: raw[s["name"]] for s in entries}).start()
             mock.patch.object(local_mrs.mrs_compiler, "resolve", return_value=exe.resolve()).start()

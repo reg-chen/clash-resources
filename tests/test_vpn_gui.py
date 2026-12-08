@@ -299,19 +299,36 @@ class ScheduledWarpTests(unittest.TestCase):
             out_dir = Path(tmp)
             fake = SimpleNamespace(generate_warp=mock.Mock(
                 return_value=out_dir / "providers" / "warp.yaml"))
-            with mock.patch.object(gui.core, "load_sibling", return_value=fake), \
+            with mock.patch.dict(gui.os.environ, {"LOCALAPPDATA": str(out_dir / "appdata")}), \
+                 mock.patch.object(gui.core, "load_sibling", return_value=fake), \
                  mock.patch.object(gui, "notify_warp", return_value=[]):
                 code = gui.run_warp_cli(["--warp", "--out-dir", str(out_dir)])
+                log = gui.toolkit_log.log_path(gui.toolkit_log.WARP)
+                self.assertIn("[OK]", log.read_text(encoding="utf-8"))
+                self.assertFalse((out_dir / "logs").exists())
             self.assertEqual(code, 0)
             fake.generate_warp.assert_called_once_with(out_dir=out_dir, timeout=15.0)
-            self.assertIn("[OK]", (out_dir / "logs" / "warp-generator.log").read_text(encoding="utf-8"))
 
     def test_headless_warp_returns_error_when_upstream_fails(self):
         with tempfile.TemporaryDirectory() as tmp:
             fake = SimpleNamespace(generate_warp=mock.Mock(side_effect=RuntimeError("network")))
-            with mock.patch.object(gui.core, "load_sibling", return_value=fake):
+            with mock.patch.dict(gui.os.environ, {"LOCALAPPDATA": tmp}), \
+                 mock.patch.object(gui.core, "load_sibling", return_value=fake):
                 self.assertEqual(gui.run_warp_cli(["--warp", "--out-dir", tmp]), 1)
-            self.assertIn("network", (Path(tmp) / "logs" / "warp-generator.log").read_text(encoding="utf-8"))
+                log = gui.toolkit_log.log_path(gui.toolkit_log.WARP)
+                self.assertIn("network", log.read_text(encoding="utf-8"))
+
+    def test_headless_warp_explicit_log_override(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            explicit = root / "custom" / "warp.log"
+            fake = SimpleNamespace(generate_warp=mock.Mock(return_value=root / "providers" / "warp.yaml"))
+            with mock.patch.dict(gui.os.environ, {"LOCALAPPDATA": tmp}), \
+                 mock.patch.object(gui.core, "load_sibling", return_value=fake), \
+                 mock.patch.object(gui, "notify_warp", return_value=[]):
+                self.assertEqual(gui.run_warp_cli(["--warp", "--out-dir", tmp, "--log-file", str(explicit)]), 0)
+                self.assertIn("[OK]", explicit.read_text(encoding="utf-8"))
+                self.assertFalse(gui.toolkit_log.log_path(gui.toolkit_log.WARP).exists())
 
     def test_main_handles_cli_before_gui(self):
         with mock.patch.object(gui.sys, "argv", ["VPN-Network-Toolkit.exe", "--warp",

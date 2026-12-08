@@ -19,6 +19,7 @@ from mrs_provenance import raw_source_parts, verify_source_snapshots
 from mrs_ip import FEODO_URL
 import controller
 import mrs_compiler
+import toolkit_log
 
 TASK_NAME = "Clash Local MRS Refresh"
 MIN_HOURS = 1
@@ -124,7 +125,7 @@ def workspace_path():
 
 
 def log_path():
-    return workspace_path() / "local-mrs.log"
+    return toolkit_log.log_path(toolkit_log.MRS)
 
 
 @contextlib.contextmanager
@@ -411,7 +412,7 @@ def run(profile, *, on_notify=None, on_diagnostic=None):
     # Serialize log creation with the build, so a competing GUI/scheduled
     # invocation cannot truncate the active run's diagnostics.
     with build_lock(base / "build.lock"):
-        with log_path().open("w", encoding="utf-8") as stream:
+        with toolkit_log.open_log(toolkit_log.MRS) as stream:
             def record(message):
                 # Controller diagnostics are sanitized by describe_error.
                 # Bound each entry; the file is replaced on every invocation.

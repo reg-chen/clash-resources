@@ -27,6 +27,7 @@ import uwp_loopback
 import local_mrs
 import mrs_schedule
 import controller
+import toolkit_log
 
 def exe_license_text() -> str:
     """Load notices embedded in this executable at build time."""
@@ -1535,10 +1536,8 @@ def run_warp_cli(argv: list[str]) -> int:
     args = parser.parse_args(argv)
     if not args.warp:
         parser.error("Specify --warp")
-    log_file = args.log_file or args.out_dir / "logs" / "warp-generator.log"
     try:
-        log_file.parent.mkdir(parents=True, exist_ok=True)
-        with log_file.open("a", encoding="utf-8") as log:
+        with toolkit_log.open_log(toolkit_log.WARP, override=args.log_file, append=True) as log:
             with redirect_stdout(log), redirect_stderr(log):
                 print(f"\n===== WARP scheduled run {datetime.now().astimezone().isoformat(timespec='seconds')} =====", flush=True)
                 try:
