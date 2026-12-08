@@ -1,0 +1,20 @@
+# DNS compatibility exceptions; independent of routing policy.
+# Clash domain wildcard syntax (not DOMAIN-WILDCARD syntax).
+# BANKGOV is referenced separately by each profile.
+payload:
+  - "+.lan"
+  - "+.local"
+  - "+.arpa"
+  - "time.*.com"
+  - "ntp.*.com"
+  - "+.pphosted.com"
+  - "+.google.com"
+  - "+.googleapis.com"
+  - "+.gstatic.com"
+  - "+.live.com"
+  - "+.microsoftonline.com"
+  - "+.msauth.net"
+  - "+.msftauth.net"
+  - "*.gameguard.co.*"
+  - "*.gnjoy.com.*"
+  - "+.nprotect.com"

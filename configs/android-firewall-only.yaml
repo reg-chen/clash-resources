@@ -112,6 +112,13 @@ rule-providers:
     behavior: classical
     url: https://rules.reginald.win/proxy/bankgov.yaml
     path: rules/proxy/bankgov.yaml
+
+  dns-real-ip:
+    <<: *RULE-PROVIDER
+    type: http
+    behavior: domain
+    url: https://rules.reginald.win/dns/real-ip.yaml
+    path: rules/dns/real-ip.yaml
   network-ports:
     <<: *RULE-PROVIDER
     type: http
@@ -184,23 +191,9 @@ dns:
   enhanced-mode: fake-ip
   fake-ip-range: 198.18.0.1/16
   fake-ip-filter:
-    - "rule-set:route-bankgov"
-    - "*.lan"
-    - "*.local"
-    - "*.arpa"
-    - time.*.com
-    - ntp.*.com
-    - "*.pphosted.com"
-    - "+.google.com"
-    - "+.googleapis.com"
-    - "+.gstatic.com"
-    - "*.live.com"
-    - "*.microsoftonline.com"
-    - "*.msauth.net"
-    - "*.msftauth.net"
-    - "*.gameguard.co.*"
-    - "*.gnjoy.com.*"
-    - "*.nprotect.com"
+    - RULE-SET,route-bankgov,real-ip
+    - RULE-SET,dns-real-ip,real-ip
+    - MATCH,fake-ip
   use-hosts: true
   use-system-hosts: true
   respect-rules: true
@@ -215,7 +208,7 @@ dns:
     - https://cloudflare-dns.com/dns-query#DIRECT
     - https://dns.google/dns-query#DIRECT
     - https://dns.quad9.net/dns-query#DIRECT
-  fake-ip-filter-mode: blacklist
+  fake-ip-filter-mode: rule
 sniffer:
   enable: true
   parse-pure-ip: true
