@@ -11,6 +11,32 @@ tls:
   certificate: "P:\\Clash\\certs\\mihomo-localhost.crt"
   private-key: "P:\\Clash\\certs\\mihomo-localhost.key"
 
+# DNS (managed by this profile; disable Clash Party DNS override)
+dns:
+  enable: true
+  ipv6: false
+  enhanced-mode: redir-host
+  # Keep the existing range: also used as a reference for the TUN IPv4 address.
+  fake-ip-range: 198.18.0.1/16
+  use-hosts: true
+  use-system-hosts: true
+  respect-rules: true
+  default-nameserver:
+    - 1.1.1.1#DIRECT
+    - 8.8.8.8#DIRECT
+  nameserver:
+    - https://cloudflare-dns.com/dns-query#DIRECT
+    - https://dns.google/dns-query#DIRECT
+    - https://dns.quad9.net/dns-query#DIRECT
+  proxy-server-nameserver:
+    - https://1.1.1.1/dns-query#DIRECT
+    - https://8.8.8.8/dns-query#DIRECT
+    - https://9.9.9.9/dns-query#DIRECT
+  direct-nameserver: []
+  fallback: []
+  cache-algorithm: arc
+  listen: :53
+
 # 共用測速設定（YAML merge key）
 x-test: &TEST
   # Google: 部分地區可能被干擾
