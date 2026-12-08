@@ -4,6 +4,8 @@ import hashlib
 import json
 import os
 import pathlib
+import shutil
+import toolkit_log
 import subprocess
 import sys
 import urllib.request
@@ -12,6 +14,34 @@ from mrs_ip import FEODO_URL, SPAMHAUS_URL, IP_TARGET, parse_ip_rules, parse_spa
 from mrs_overlap import parse_domain_keys, write_report
 from mrs_merge import CUSTOM_SOURCES, parse_domain_rules, parse_metamask_rules, build_merged_mrs
 from mrs_provenance import pin_source_url, save_source_snapshot, verify_source_snapshots, commit_page, download_bytes, raw_source_parts
+
+def file_digest(path):
+    with pathlib.Path(path).open("rb") as stream:
+        return hashlib.file_digest(stream, "sha256").hexdigest()
+
+
+def artifact_matches(path, record):
+    try:
+        return (path.is_file() and path.stat().st_size == record["size_bytes"]
+                and file_digest(path) == record["sha256"])
+    except (OSError, KeyError, TypeError):
+        return False
+
+
+def compiler_identity(executable):
+    path = pathlib.Path(executable)
+    if not path.is_file():
+        resolved = shutil.which(str(executable))
+        if resolved is None:
+            raise FileNotFoundError(str(executable))
+        path = pathlib.Path(resolved)
+    return file_digest(path)
+
+
+def builder_source_identity():
+    names = ("mrs_build.py", "mrs_merge.py", "mrs_ip.py", "mrs_overlap.py", "mrs_provenance.py")
+    return {name: file_digest(pathlib.Path(__file__).parent / name) for name in names}
+
 
 def fetch_source_bytes(url, name, *, attempts=3):
     req = urllib.request.Request(url, headers={"User-Agent": "clash-resources-mrs-builder/1.0", "Cache-Control": "no-cache"})
@@ -52,11 +82,15 @@ def build(root, sources, executable="./mihomo", report_dir=None, *, pin_revision
     ROOT = pathlib.Path(root)
     SOURCES = sources
     STATE = ROOT / "tools/third-party-mrs-sha256.json"
-    old = json.loads(STATE.read_text()) if STATE.exists() else {}
     new = {}
     PROVENANCE = ROOT / "tools/third-party-mrs-provenance.json"
     previous = json.loads(PROVENANCE.read_text()) if PROVENANCE.exists() else {}
     previous_inputs = {v["name"]: v for v in previous.get("inputs", []) if isinstance(v, dict) and "name" in v}
+    previous_outputs = {v["path"]: v for v in previous.get("outputs", []) if isinstance(v, dict) and "path" in v}
+    standalone_fingerprints = {}
+    # Local builds use their full profile fingerprint; standalone public targets
+    # use the same builder/compiler identities and verify their previous output.
+    standalone_identity = None
     provenance_inputs = []
     revision_cache = {}
     changed = []
@@ -128,7 +162,7 @@ def build(root, sources, executable="./mihomo", report_dir=None, *, pin_revision
         if is_ip:
             values, excluded = (parse_spamhaus_drop(raw) if url == SPAMHAUS_URL
                                 else parse_ip_rules(raw, feodo=url == FEODO_URL))
-            print(f"IP {item['name']}: {len(values):,} public IPv4 CIDR entries; excluded {len(excluded)} non-global")
+            toolkit_log.emit(f"IP {item['name']}: {len(values):,} public IPv4 CIDR entries; excluded {len(excluded)} non-global")
             if excluded:
                 skipped_details.append(f"{item['name']}: excluded {len(excluded)} non-global IPv4: " + ", ".join(excluded[:5]))
             ip_overlap_sets[item["name"]] = values
@@ -174,7 +208,7 @@ def build(root, sources, executable="./mihomo", report_dir=None, *, pin_revision
                 skipped_details.append(f"{item['name']}: skipped {len(skipped):,} unsupported entries (including IPv6)")
             if excluded:
                 skipped_details.append(f"{item['name']}: excluded {len(excluded):,} allowlisted/non-global IPv4")
-            print(f"JSON {item['name']}: {len(values):,} explicit domains; {len(addresses):,} public IPv4; "
+            toolkit_log.emit(f"JSON {item['name']}: {len(values):,} explicit domains; {len(addresses):,} public IPv4; "
                   f"excluded {len(excluded):,} IPv4; skipped {len(skipped):,} unsupported entries")
         elif analysis_raw:
             parsed = parse_domain_keys(analysis_raw, analysis_fmt)
@@ -195,16 +229,22 @@ def build(root, sources, executable="./mihomo", report_dir=None, *, pin_revision
                 message = (f"{item['name']}: skipped {len(skipped):,}/{total:,} "
                            f"non-domain entries; examples: {details}")
                 skipped_details.append(message)
-                print(f"WARNING: {message}", file=sys.stderr)
+                toolkit_log.emit(f"WARNING: {message}", file=sys.stderr)
 
         # All inputs feed their category union. Only an explicitly configured
         # target is separately compiled/published (currently anti-AD for iOS).
         if not item.get("target"):
-            print(f"MERGE_ONLY {item['name']}")
+            toolkit_log.emit(f"MERGE_ONLY {item['name']}")
             continue
         target = ROOT / item["target"]
-        if old.get(item["name"]) == digest and target.is_file() and target.stat().st_size:
-            print(f"UNCHANGED {item['name']}")
+        if standalone_identity is None:
+            standalone_identity = {"compiler": compiler_identity(executable),
+                                   "builder": builder_source_identity()}
+        fingerprint = {"schema": 1, "entry": item, "source": digest, **standalone_identity}
+        standalone_fingerprints[item["target"]] = fingerprint
+        prior = previous_outputs.get(item["target"], {})
+        if prior.get("build_fingerprint") == fingerprint and artifact_matches(target, prior):
+            toolkit_log.emit(f"UNCHANGED {item['name']}")
             continue
         target.parent.mkdir(parents=True, exist_ok=True)
         temp = target.with_suffix(".mrs.tmp")
@@ -216,13 +256,13 @@ def build(root, sources, executable="./mihomo", report_dir=None, *, pin_revision
                 temp.write_bytes(raw)
             else:
                 # Read the exact archived bytes, not an independently re-fetched URL.
-                subprocess.run([executable, "convert-ruleset", "domain", item["format"], str(archived), str(temp)],
+                toolkit_log.run_logged([executable, "convert-ruleset", "domain", item["format"], str(archived), str(temp)],
                                check=True, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
             if not temp.is_file() or temp.stat().st_size < 8:
                 raise RuntimeError(f"No MRS output: {item['name']}")
             os.replace(temp, target)
             changed.append(item["target"])
-            print(f"BUILT {item['name']} {target} {target.stat().st_size} bytes")
+            toolkit_log.emit(f"BUILT {item['name']} {target} {target.stat().st_size} bytes")
         finally:
             temp.unlink(missing_ok=True)
 
@@ -232,7 +272,7 @@ def build(root, sources, executable="./mihomo", report_dir=None, *, pin_revision
         raw = (ROOT / item["path"]).read_bytes()
         merge_sets[item["name"]] = parse_domain_rules(raw, "text", allow_empty=True)
         overlap_sets[item["name"]] = parse_domain_keys(raw, "text")
-        print(f"CUSTOM {item['name']} {len(merge_sets[item['name']])} rules")
+        toolkit_log.emit(f"CUSTOM {item['name']} {len(merge_sets[item['name']])} rules")
 
     # Three separate merged MRS outputs; never mix security/privacy/ads.
     # The workflow switches YAML only after all three artifacts exist.
@@ -241,7 +281,7 @@ def build(root, sources, executable="./mihomo", report_dir=None, *, pin_revision
     outputs.append(build_ip_mrs(ROOT, ip_rules, executable=executable))
     for output in outputs:
         changed.append(output.relative_to(ROOT).as_posix())
-        print(f"MERGED {output.relative_to(ROOT).as_posix()} ({output.stat().st_size} bytes)")
+        toolkit_log.emit(f"MERGED {output.relative_to(ROOT).as_posix()} ({output.stat().st_size} bytes)")
 
     # Report dropped non-domain entries. A full URL cannot be converted into
     # a path-specific domain rule without potentially overblocking the host.
@@ -255,7 +295,7 @@ def build(root, sources, executable="./mihomo", report_dir=None, *, pin_revision
             encoding="utf-8",
         )
     except Exception as exc:
-        print(f"WARNING: skipped-entry report failed: {exc}", file=sys.stderr)
+        toolkit_log.emit(f"WARNING: skipped-entry report failed: {exc}", file=sys.stderr)
 
     # Analysis is strictly observational. A failure must never change a valid
     # MRS build or block its ordinary state update.
@@ -263,9 +303,9 @@ def build(root, sources, executable="./mihomo", report_dir=None, *, pin_revision
         report_path = report_dir / "mrs-overlap.md" if report_dir is not None else pathlib.Path(os.environ.get("MRS_OVERLAP_REPORT", "/tmp/mrs-overlap.md"))
         write_report(overlap_sets, overlap_notes, report_path,
                      ip_sets=ip_overlap_sets, ip_excluded=ip_excluded_counts)
-        print(f"OVERLAP_REPORT {report_path}")
+        toolkit_log.emit(f"OVERLAP_REPORT {report_path}")
     except Exception as exc:
-        print(f"WARNING: overlap report failed: {exc}", file=sys.stderr)
+        toolkit_log.emit(f"WARNING: overlap report failed: {exc}", file=sys.stderr)
 
     # All saved inputs must match the *actual* bytes used by the converter.
     verify_source_snapshots(ROOT, provenance_inputs)
@@ -287,10 +327,13 @@ def build(root, sources, executable="./mihomo", report_dir=None, *, pin_revision
          "size_bytes": (ROOT / path).stat().st_size}
         for path in paths
     ]
+    for output in provenance_outputs:
+        if output["path"] in standalone_fingerprints:
+            output["build_fingerprint"] = standalone_fingerprints[output["path"]]
     PROVENANCE.write_text(json.dumps({
         "schema": 2, "inputs": sorted(provenance_inputs, key=lambda v: v["name"]),
         "outputs": provenance_outputs,
     }, indent=2, sort_keys=True) + "\n")
-    print(f"Updated {len(changed)} providers")
+    toolkit_log.emit(f"Updated {len(changed)} providers")
     return provenance_outputs
 

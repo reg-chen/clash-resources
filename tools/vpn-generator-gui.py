@@ -6,13 +6,13 @@ Windows Task Scheduler uses this same executable with --warp.
 """
 from __future__ import annotations
 
-import contextlib
 import json
 import os
 import queue
 import sys
 import threading
 import traceback
+from datetime import datetime
 import tkinter as tk
 from tkinter import filedialog
 from pathlib import Path
@@ -118,7 +118,7 @@ def notify_warp(target):
         return controller.refresh(target.parent.parent, profile, {"warp-local": relative},
                                   outputs, kind="proxies", enabled=True, cache_ack=False)
     except Exception as exc:
-        print("[WARN] Controller: " + controller.describe_error(exc))
+        toolkit_log.emit("[WARN] Controller: " + controller.describe_error(exc))
         return ["warp-local"]
 
 
@@ -139,14 +139,14 @@ def generate_provider(options: dict) -> Path:
                 username=username, password=password, out_dir=out_dir,
                 single_file=single, exclude_streaming=exclude,
             )
-            print("[OK] PIA OpenVPN 完成。")
+            toolkit_log.emit("[OK] PIA OpenVPN 完成。")
         if options["wireguard"]:
             wg = core.load_sibling("pia-wireguard-generator.py", "pia_wireguard_generator_gui")
             wg.generate_wireguard(
                 username=username, password=password, out_dir=out_dir,
                 single_file=single, exclude_streaming=exclude,
             )
-            print("[OK] PIA WireGuard 完成。")
+            toolkit_log.emit("[OK] PIA WireGuard 完成。")
     elif provider == "surfshark":
         if options["wireguard"]:
             raise RuntimeError("Surfshark WireGuard generator 尚未實作。")
@@ -155,38 +155,19 @@ def generate_provider(options: dict) -> Path:
             bundle_zip=Path(options["udp_zip"]), username=username, password=password,
             out_dir=out_dir, single_file=single, exclude_streaming=exclude,
         )
-        print("[OK] Surfshark OpenVPN 完成。")
+        toolkit_log.emit("[OK] Surfshark OpenVPN 完成。")
     elif provider == "warp":
         wg = core.load_sibling("warp-wireguard-generator.py", "warp_wireguard_generator_gui")
         target = wg.generate_warp(out_dir=out_dir)
-        print(f"[OK] Cloudflare WARP 完成：{target}")
+        toolkit_log.emit(f"[OK] Cloudflare WARP 完成：{target}")
         pending = notify_warp(target)
         if pending:
-            print("[WARN] WARP 已生成；Controller 通知待重試：" + ", ".join(pending))
+            toolkit_log.emit("[WARN] WARP 已生成；Controller 通知待重試：" + ", ".join(pending))
         if options.get("on_controller_pending") is not None:
             options["on_controller_pending"](pending)
     else:
         raise ValueError(f"未知 provider：{provider}")
     return out_dir
-
-
-class LogStream:
-    def __init__(self, notify):
-        self.notify = notify
-        self.buffer = ""
-
-    def write(self, value):
-        self.buffer += value or ""
-        while "\n" in self.buffer:
-            line, self.buffer = self.buffer.split("\n", 1)
-            if line:
-                self.notify(line)
-        return len(value or "")
-
-    def flush(self):
-        if self.buffer:
-            self.notify(self.buffer)
-            self.buffer = ""
 
 
 def colorref(value: str) -> int:
@@ -1231,19 +1212,25 @@ class MainWindow(ctk.CTk):
         self.log.delete("1.0", "end")
         self.log.configure(state="disabled")
         def worker():
-            stream = LogStream(lambda value: self.events.put(("log", value)))
+            sink = lambda value: self.events.put(("log", value))
+            log_scope = (toolkit_log.capture(toolkit_log.WARP, append=True, on_message=sink)
+                         if options["provider"] == "warp" else toolkit_log.scope(sink))
             try:
-                with contextlib.redirect_stdout(stream), contextlib.redirect_stderr(stream):
-                    print(f"[INFO] Provider: {options['provider']}")
-                    print(f"[INFO] 輸出目錄: {options['out_dir']}")
-                    pending = []
-                    options["on_controller_pending"] = pending.extend
-                    target = generate_provider(options)
-                    print("[OK] 檔案生成完成。")
-                stream.flush()
+                with log_scope:
+                    try:
+                        toolkit_log.emit(datetime.now().astimezone().isoformat(timespec="seconds"))
+                        toolkit_log.emit(f"[INFO] Provider: {options['provider']}")
+                        toolkit_log.emit(f"[INFO] 輸出目錄: {options['out_dir']}")
+                        pending = []
+                        options["on_controller_pending"] = pending.extend
+                        target = generate_provider(options)
+                        toolkit_log.emit("[OK] 檔案生成完成。")
+                    except Exception as exc:
+                        toolkit_log.emit(traceback.format_exc().rstrip())
+                        self.events.put(("generate_finished", (False, str(exc))))
+                        return
                 self.events.put(("generate_finished", (True, str(target), pending)))
             except Exception as exc:
-                stream.flush()
                 self.events.put(("log", traceback.format_exc().rstrip()))
                 self.events.put(("generate_finished", (False, str(exc))))
         threading.Thread(target=worker, daemon=True, name="generate-provider").start()
@@ -1563,8 +1550,6 @@ class MainWindow(ctk.CTk):
 def run_warp_cli(argv: list[str]) -> int:
     """Headless WARP entry point: VPN-Network-Toolkit.exe --warp --out-dir ..."""
     import argparse
-    from datetime import datetime
-    from contextlib import redirect_stdout, redirect_stderr
 
     parser = argparse.ArgumentParser(description="Regenerate Cloudflare WARP without GUI.")
     parser.add_argument("--warp", action="store_true")
@@ -1575,22 +1560,21 @@ def run_warp_cli(argv: list[str]) -> int:
     if not args.warp:
         parser.error("Specify --warp")
     try:
-        with toolkit_log.open_log(toolkit_log.WARP, override=args.log_file, append=True) as log:
-            with redirect_stdout(log), redirect_stderr(log):
-                print(f"\n===== WARP scheduled run {datetime.now().astimezone().isoformat(timespec='seconds')} =====", flush=True)
-                try:
-                    warp = core.load_sibling("warp-wireguard-generator.py", "warp_wireguard_generator_cli")
-                    result = warp.generate_warp(out_dir=args.out_dir, timeout=args.timeout)
-                    print(f"[OK] {result}", flush=True)
-                    pending = notify_warp(result)
-                    if pending:
-                        print("[WARN] WARP 已生成；Controller 通知待重試：" + ", ".join(pending))
-                        return 3
-                    return 0
-                except Exception:
-                    traceback.print_exc()
-                    print("[ERROR] WARP generation failed; existing provider is preserved.", flush=True)
-                    return 1
+        with toolkit_log.capture(toolkit_log.WARP, override=args.log_file, append=True):
+            toolkit_log.emit(f"\n===== WARP scheduled run {datetime.now().astimezone().isoformat(timespec='seconds')} =====", flush=True)
+            try:
+                warp = core.load_sibling("warp-wireguard-generator.py", "warp_wireguard_generator_cli")
+                result = warp.generate_warp(out_dir=args.out_dir, timeout=args.timeout)
+                toolkit_log.emit(f"[OK] {result}", flush=True)
+                pending = notify_warp(result)
+                if pending:
+                    toolkit_log.emit("[WARN] WARP 已生成；Controller 通知待重試：" + ", ".join(pending))
+                    return 3
+                return 0
+            except Exception:
+                toolkit_log.emit(traceback.format_exc().rstrip())
+                toolkit_log.emit("[ERROR] WARP generation failed; existing provider is preserved.", flush=True)
+                return 1
     except OSError:
         return 2
 

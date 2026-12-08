@@ -1,5 +1,6 @@
 """Resolve GitHub Raw MRS inputs to fixed upstream commits."""
 import json
+import toolkit_log
 import os
 import re
 import urllib.request
@@ -32,7 +33,7 @@ def download_bytes(request, *, timeout=90, attempts=3, label="Download"):
                 raise RuntimeError(
                     f"{label} failed ({attempt}/{attempts})\n{request.full_url}\n{exc}"
                 ) from exc
-            print(f"{label}: transient failure ({attempt}/{attempts}): {exc}")
+            toolkit_log.emit(f"{label}: transient failure ({attempt}/{attempts}): {exc}")
             time.sleep(2 ** attempt)
 
 

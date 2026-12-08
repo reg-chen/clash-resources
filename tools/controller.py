@@ -11,15 +11,14 @@ import re
 import os
 import ssl
 import sys
-import tempfile
 import urllib.error
 import urllib.request
 from ctypes import wintypes
 from pathlib import Path
 from urllib.parse import quote, urlsplit
+import toolkit_log
 
 DEFAULT_URL = "https://127.0.0.1:9443"
-ACK_STATE = "tools/local-mrs-controller-state.json"
 
 
 def normalize_url(value):
@@ -179,17 +178,6 @@ def _request(opener, url, secret, method):
             raise RuntimeError("Controller rejected update")
 
 
-def _save_state(path, value):
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=path.parent, delete=False) as stream:
-        tmp = Path(stream.name)
-        json.dump(value, stream, indent=2)
-    try:
-        os.replace(tmp, path)
-    finally:
-        tmp.unlink(missing_ok=True)
-
-
 def describe_error(exc):
     if isinstance(exc, urllib.error.HTTPError):
         hints = {401: "API Secret 驗證失敗", 403: "API 拒絕存取",
@@ -224,7 +212,10 @@ def notify_enabled(profile):
 
 def refresh(root, profile, providers, outputs, *, kind="rules", enabled=None,
             cache_ack=True, on_diagnostic=None):
-    """Refresh file providers; return unacknowledged names, never log secrets."""
+    """Re-identify live file providers on every run; never trust a persisted ACK.
+
+    cache_ack remains accepted for compatibility with existing callers.
+    """
     if kind not in ("rules", "proxies"):
         raise ValueError("Unsupported Controller provider kind")
     if not (notify_enabled(profile) if enabled is None else enabled):
@@ -234,25 +225,13 @@ def refresh(root, profile, providers, outputs, *, kind="rules", enabled=None,
                 for name, path in providers.items()}
     pending = list(expected)
     def report(message):
-        print(message)
         if on_diagnostic is not None:
             on_diagnostic(message)
+        else:
+            toolkit_log.emit(message)
     phase = "Controller 設定"
     try:
         endpoint = normalize_url(profile.get("controller_url", DEFAULT_URL))
-        state_path = root / (ACK_STATE if kind == "rules" else "tools/local-proxy-controller-state.json")
-        ack = {}
-        if cache_ack:
-            try:
-                state = json.loads(state_path.read_text(encoding="utf-8"))
-                ack = state.get("ack", {}) if state.get("endpoint") == endpoint else {}
-                if not isinstance(ack, dict):
-                    ack = {}
-            except (OSError, ValueError, AttributeError):
-                ack = {}
-        pending = [name for name, sha in expected.items() if ack.get(name) != sha]
-        if not pending:
-            return []
         phase = "Secret 解密"
         secret = unprotect_secret(profile.get("controller_secret_dpapi", ""))
         phase = "CA 與 TLS 設定"
@@ -263,18 +242,14 @@ def refresh(root, profile, providers, outputs, *, kind="rules", enabled=None,
             provider = active.get(name, {})
             if provider.get("vehicleType") != "File":
                 actual = provider.get("vehicleType")
-                kind = actual if actual in ("HTTP", "Inline", "Compatible") else "不存在或未知"
-                report(f"{name}: 核心 Provider 類型為 {kind}，需要 File")
+                vehicle = actual if actual in ("HTTP", "Inline", "Compatible") else "不存在或未知"
+                report(f"{name}: 核心 Provider 類型為 {vehicle}，需要 File")
                 continue
             try:
                 step = "PUT"
                 _request(opener, endpoint + collection + "/" + quote(name, safe=""), secret, "PUT")
-                if cache_ack:
-                    step = "儲存通知狀態"
-                    ack[name] = expected[name]
-                    _save_state(state_path, {"endpoint": endpoint, "ack": ack})
                 pending.remove(name)
-                print(f"Controller {name}: updated")
+                toolkit_log.emit(f"Controller {name}: updated")
             except Exception as exc:
                 report(f"{name} {step}: {describe_error(exc)}")
     except Exception as exc:

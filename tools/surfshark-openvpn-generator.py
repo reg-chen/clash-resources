@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 from __future__ import annotations
 
+import toolkit_log
+
 import argparse
 import re
 import zipfile
@@ -288,7 +290,7 @@ def write_endpoint_tree(out_dir: Path, nodes: list[OvpnNode], username: str, pas
             encoding="utf-8",
             newline="\n",
         )
-        print(f"[WRITE] {path} ({len(provider_nodes)} nodes: UDP + TCP)")
+        toolkit_log.emit(f"[WRITE] {path} ({len(provider_nodes)} nodes: UDP + TCP)")
 
 
 def write_single_yaml(out_dir: Path, nodes: list[OvpnNode], username: str, password: str) -> None:
@@ -307,19 +309,19 @@ def write_single_yaml(out_dir: Path, nodes: list[OvpnNode], username: str, passw
         encoding="utf-8",
         newline="\n",
     )
-    print(f"[WRITE] {path} ({len(nodes)} nodes)")
+    toolkit_log.emit(f"[WRITE] {path} ({len(nodes)} nodes)")
 
 
 def print_summary(nodes: list[OvpnNode]) -> None:
     multi = get_multi_endpoint_country_codes(nodes)
-    print(f"節點總數：{len(nodes)}")
-    print(f"國家數：{len({node.country_code for node in nodes})}")
-    print(f"endpoint 數：{len({node.endpoint for node in nodes})}")
+    toolkit_log.emit(f"節點總數：{len(nodes)}")
+    toolkit_log.emit(f"國家數：{len({node.country_code for node in nodes})}")
+    toolkit_log.emit(f"endpoint 數：{len({node.endpoint for node in nodes})}")
     if multi:
-        print(f"多 endpoint 國家數：{len(multi)}")
+        toolkit_log.emit(f"多 endpoint 國家數：{len(multi)}")
         for cc in sorted(multi):
             endpoints = {node.endpoint for node in nodes if node.country_code == cc}
-            print(f"  {cc.upper()}: {len(endpoints)} endpoints")
+            toolkit_log.emit(f"  {cc.upper()}: {len(endpoints)} endpoints")
 
 
 def generate_openvpn(
@@ -347,7 +349,7 @@ def generate_openvpn(
         core.clear_generated_payloads(out_dir / "providers", "surfshark-ov.yaml")
         write_endpoint_tree(out_dir, nodes, username, password)
         if sync_override and not sync_override_topology(nodes):
-            print("[INFO] repo override 不在目前 source tree；略過 Surfshark topology sync。")
+            toolkit_log.emit("[INFO] repo override 不在目前 source tree；略過 Surfshark topology sync。")
 
     print_summary(nodes)
 

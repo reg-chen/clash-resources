@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 from __future__ import annotations
 
+import toolkit_log
+
 import importlib.util
 import json
 import re
@@ -366,7 +368,7 @@ def clear_generated_payloads(providers_root: Path, filename: str) -> list[Path]:
         parents.append(path.parent)
         path.unlink()
         removed.append(path)
-        print(f"[REMOVE] {path}")
+        toolkit_log.emit(f"[REMOVE] {path}")
 
     for parent in sorted(set(parents), key=lambda p: len(p.parts), reverse=True):
         _prune_empty_parent(parent, providers_root)
@@ -461,8 +463,8 @@ def sync_generated_topology(
     catalog_changed = updated != topology_updated
     if updated != text:
         path.write_text(updated, encoding="utf-8", newline="\n")
-    print(f"[{'WRITE' if topology_changed else 'OK'}] {path} ({const_name} {'synced' if topology_changed else 'unchanged'})")
-    print(f"[{'WRITE' if catalog_changed else 'OK'}] {path} (VPN_LOCATION_LABELS {'synced' if catalog_changed else 'unchanged'})")
+    toolkit_log.emit(f"[{'WRITE' if topology_changed else 'OK'}] {path} ({const_name} {'synced' if topology_changed else 'unchanged'})")
+    toolkit_log.emit(f"[{'WRITE' if catalog_changed else 'OK'}] {path} (VPN_LOCATION_LABELS {'synced' if catalog_changed else 'unchanged'})")
     return True
 
 
@@ -496,9 +498,9 @@ def sync_generated_js_array(
         raise RuntimeError(f"{path}: {exc}") from exc
     if updated != text:
         path.write_text(updated, encoding="utf-8", newline="\n")
-        print(f"[WRITE] {path} ({const_name} synced)")
+        toolkit_log.emit(f"[WRITE] {path} ({const_name} synced)")
     else:
-        print(f"[OK] {path} ({const_name} unchanged)")
+        toolkit_log.emit(f"[OK] {path} ({const_name} unchanged)")
     return True
 
 
@@ -521,9 +523,9 @@ def sync_override_location_catalog(
         raise RuntimeError(f"{path}: {exc}") from exc
     if updated != text:
         path.write_text(updated, encoding="utf-8", newline="\n")
-        print(f"[WRITE] {path} (VPN_LOCATION_LABELS synced)")
+        toolkit_log.emit(f"[WRITE] {path} (VPN_LOCATION_LABELS synced)")
     else:
-        print(f"[OK] {path} (VPN_LOCATION_LABELS unchanged)")
+        toolkit_log.emit(f"[OK] {path} (VPN_LOCATION_LABELS unchanged)")
     return True
 
 def yaml_quote(value: str) -> str:

@@ -3,6 +3,7 @@ import ipaddress
 import json
 import re
 import subprocess
+import toolkit_log
 from pathlib import Path
 
 FEODO_URL = "https://feodotracker.abuse.ch/downloads/ipblocklist_recommended.txt"
@@ -72,7 +73,7 @@ def build_ip_mrs(root, rules, executable="./mihomo"):
     try:
         source.write_text("\n".join(sorted(rules, key=lambda x: (int(ipaddress.IPv4Network(x).network_address), ipaddress.IPv4Network(x).prefixlen))) + "\n",
                           encoding="utf-8")
-        subprocess.run([executable, "convert-ruleset", "ipcidr", "text",
+        toolkit_log.run_logged([executable, "convert-ruleset", "ipcidr", "text",
                         str(source), str(pending)], check=True,
                        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         if not pending.is_file() or pending.stat().st_size < 8:

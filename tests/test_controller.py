@@ -75,17 +75,18 @@ class ControllerTests(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             controller.unprotect_secret("invalid")
 
-    def test_refresh_unchanged_retry_and_file_only(self):
+    def test_refresh_reidentifies_runtime_and_file_only(self):
         providers = {"a": "a.mrs", "b": "b.mrs"}
         outputs = [{"path": "a.mrs", "sha256": "first"}, {"path": "b.mrs", "sha256": "second"}]
         profile = {"notify_mihomo": True, "controller_url": controller.DEFAULT_URL}
         active = {"a": {"vehicleType": "File"}, "b": {"vehicleType": "HTTP"}}
         calls = []
+        fail_b = False
         def request(opener, url, secret, method):
             calls.append((method, url))
             if method == "GET":
                 return {"providers": active}
-            if url.endswith("/b") and len(calls) == 4:
+            if url.endswith("/b") and fail_b:
                 raise OSError("unavailable")
         with tempfile.TemporaryDirectory() as folder, \
              mock.patch.object(controller, "_opener"), \
@@ -94,20 +95,20 @@ class ControllerTests(unittest.TestCase):
             self.assertEqual(controller.refresh(root, profile, providers, outputs), ["b"])
             self.assertEqual([m for m, _ in calls], ["GET", "PUT"])
             active["b"]["vehicleType"] = "File"
+            fail_b = True
             self.assertEqual(controller.refresh(root, profile, providers, outputs), ["b"])
+            fail_b = False
             self.assertEqual(controller.refresh(root, profile, providers, outputs), [])
-            count = len(calls)
-            self.assertEqual(controller.refresh(root, profile, providers, outputs), [])
-            self.assertEqual(len(calls), count)
-            outputs[0]["sha256"] = "changed"
-            self.assertEqual(controller.refresh(root, profile, providers, outputs), [])
-            self.assertEqual(calls[-2:], [("GET", controller.DEFAULT_URL + "/providers/rules"),
-                                         ("PUT", controller.DEFAULT_URL + "/providers/rules/a")])
+            # No artifact changes, but the active profile can change at any time.
+            calls.clear()
+            active["a"]["vehicleType"] = "HTTP"
+            self.assertEqual(controller.refresh(root, profile, providers, outputs), ["a"])
+            self.assertEqual(calls, [("GET", controller.DEFAULT_URL + "/providers/rules"),
+                                     ("PUT", controller.DEFAULT_URL + "/providers/rules/b")])
             profile["notify_mihomo"] = False
-            outputs[0]["sha256"] = "changed again"
-            count = len(calls)
+            calls.clear()
             self.assertEqual(controller.refresh(root, profile, providers, outputs), [])
-            self.assertEqual(len(calls), count)
+            self.assertEqual(calls, [])
 
     def test_proxy_refresh_uses_proxy_endpoint_and_does_not_create_ack_state(self):
         providers = {"warp-local": "providers/warp.yaml"}

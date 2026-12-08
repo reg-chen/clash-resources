@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 from __future__ import annotations
 
+import toolkit_log
+
 import base64
 from datetime import datetime, timezone
 import json
@@ -126,9 +128,9 @@ def generate_warp(*, out_dir: Path, timeout: float = 15.0) -> Path:
     providers.mkdir(parents=True, exist_ok=True)
     target = providers / "warp.yaml"
 
-    print("[INFO] 產生 WARP WireGuard keypair...")
+    toolkit_log.emit("[INFO] 產生 WARP WireGuard keypair...")
     private_key, public_key = generate_wg_keypair()
-    print("[INFO] 向 Cloudflare WARP API 註冊 public key...")
+    toolkit_log.emit("[INFO] 向 Cloudflare WARP API 註冊 public key...")
     registration = register_warp(public_key, timeout=timeout)
 
     payload = build_provider_yaml(private_key, registration)
@@ -139,10 +141,10 @@ def generate_warp(*, out_dir: Path, timeout: float = 15.0) -> Path:
     account = registration.get("account") or {}
     device_id = registration.get("id")
     if device_id:
-        print(f"[INFO] WARP Device ID: {device_id}")
+        toolkit_log.emit(f"[INFO] WARP Device ID: {device_id}")
     if account.get("ttl"):
-        print(f"[INFO] WARP account TTL: {account['ttl']}")
-    print(f"[WRITE] {target}")
+        toolkit_log.emit(f"[INFO] WARP account TTL: {account['ttl']}")
+    toolkit_log.emit(f"[WRITE] {target}")
     return target
 
 

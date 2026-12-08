@@ -169,12 +169,13 @@ class MergeTests(unittest.TestCase):
                 target = root / "rules" / g / "mrs" / "combined.mrs"
                 target.parent.mkdir(parents=True, exist_ok=True)
                 target.write_bytes(b"ORIGINAL")
-            def fake_convert(cmd, check, creationflags):
+            def fake_convert(cmd, check, creationflags, **kwargs):
                 self.assertTrue(check)
                 self.assertEqual(creationflags, getattr(mrs_merge.subprocess, "CREATE_NO_WINDOW", 0))
                 if "privacy" in cmd[-1]:
                     raise RuntimeError("conversion failed")
                 Path(cmd[-1]).write_bytes(b"UPDATED-MRS")
+                return mrs_merge.subprocess.CompletedProcess(cmd, 0, "", "")
             with mock.patch.object(mrs_merge.subprocess, "run", side_effect=fake_convert):
                 with self.assertRaisesRegex(RuntimeError, "conversion failed"):
                     mrs_merge.build_merged_mrs(root, entries, data)

@@ -9,6 +9,7 @@ import ipaddress
 import json
 import re
 import subprocess
+import toolkit_log
 from pathlib import Path
 
 CATEGORIES = ("security", "privacy", "ads")
@@ -195,7 +196,7 @@ def build_merged_mrs(
             temporary = target.with_suffix(".mrs.tmp")
             source.write_text("\n".join(sorted(groups[category])) + "\n", encoding="utf-8")
             candidates.append((source, temporary))
-            subprocess.run(
+            toolkit_log.run_logged(
                 [mihomo_executable, "convert-ruleset", "domain", "text",
                  str(source), str(temporary)], check=True,
                 creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)

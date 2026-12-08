@@ -26,6 +26,56 @@ class LocalMrsTests(unittest.TestCase):
                 self.assertEqual(local_mrs.fetch_inputs([item]), {item["name"]: raw})
                 fetch.assert_called_once_with(item["source"], item["name"], attempts=1)
 
+    def test_spamhaus_stale_cache_survives_failure_without_extra_requests(self):
+        import os
+        import time
+        item = next(s for s in local_mrs.catalog() if s["name"] == "security-ip-spamhaus")
+        raw = b'{"cidr":"8.8.8.0/24","sblid":"SBL123"}\n{"type":"metadata","timestamp":1700000000,"copyright":"The Spamhaus Project","records":1}\n'
+        with tempfile.TemporaryDirectory() as folder, \
+             mock.patch.object(local_mrs, "workspace_path", return_value=Path(folder)), \
+             mock.patch.object(local_mrs, "fetch_source_bytes", side_effect=[raw, RuntimeError("network")]) as fetch:
+            self.assertEqual(local_mrs.fetch_spamhaus_daily(item), raw)
+            for path in (Path(folder) / "cache").iterdir():
+                os.utime(path, (time.time() - 90000, time.time() - 90000))
+            messages = []
+            with toolkit_log.scope(messages.append):
+                self.assertEqual(local_mrs.fetch_spamhaus_daily(item), raw)
+                self.assertEqual(local_mrs.fetch_spamhaus_daily(item), raw)
+            self.assertEqual(fetch.call_count, 2)
+            self.assertTrue(all("stale cache" in message for message in messages))
+            self.assertEqual(len(messages), 2)
+            (Path(folder) / "cache" / "spamhaus-drop-v4.jsonl").write_bytes(b"bad")
+            with self.assertRaisesRegex(RuntimeError, "no valid cached feed"):
+                local_mrs.fetch_spamhaus_daily(item)
+            self.assertEqual(fetch.call_count, 2)
+
+    def test_log_scope_is_thread_local_and_nested(self):
+        from concurrent.futures import ThreadPoolExecutor
+        outer, inner, worker = [], [], []
+        def work():
+            with toolkit_log.scope(worker.append):
+                toolkit_log.emit("worker")
+        with toolkit_log.scope(outer.append):
+            with ThreadPoolExecutor(max_workers=1) as pool:
+                pool.submit(work).result()
+            toolkit_log.emit("outer")
+            with toolkit_log.scope(inner.append):
+                toolkit_log.emit("inner")
+            toolkit_log.emit("restored")
+        self.assertEqual(outer, ["outer", "restored"])
+        self.assertEqual(inner, ["inner"])
+        self.assertEqual(worker, ["worker"])
+
+    def test_converter_diagnostics_reach_current_log_even_on_failure(self):
+        import subprocess
+        messages = []
+        failure = subprocess.CalledProcessError(1, ["compiler"], output="progress", stderr="failed")
+        with toolkit_log.scope(messages.append), mock.patch.object(
+                toolkit_log.subprocess, "run", side_effect=failure):
+            with self.assertRaises(subprocess.CalledProcessError):
+                toolkit_log.run_logged(["compiler"], check=True)
+        self.assertEqual(messages, ["progress", "failed"])
+
     def test_controller_settings_saved_independently_of_mrs_validation(self):
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "local-mrs.json"
@@ -253,6 +303,7 @@ class LocalMrsTests(unittest.TestCase):
             output = base / "output"
             appdata = base / "appdata"
             def pending_run(profile, selected, root, work, *, on_notify, on_diagnostic, on_status):
+                toolkit_log.emit("builder: warning")
                 on_status("Local MRS: verified")
                 on_diagnostic("GET /providers/rules: HTTP 401")
                 on_notify(["combined-security"])
@@ -265,6 +316,7 @@ class LocalMrsTests(unittest.TestCase):
                 local_mrs.run({}, on_notify=pending.extend, on_diagnostic=diagnostics.append)
                 log = local_mrs.log_path()
                 first = log.read_text(encoding="utf-8")
+                self.assertIn("builder: warning", first)
                 self.assertIn("HTTP 401", first)
                 self.assertIn("Controller pending: combined-security", first)
                 self.assertEqual(pending, ["combined-security"])

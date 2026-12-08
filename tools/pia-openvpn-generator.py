@@ -34,6 +34,8 @@
 
 from __future__ import annotations
 
+import toolkit_log
+
 import argparse
 import re
 import zipfile
@@ -313,7 +315,7 @@ def parse_ovpn(ovpn_file: OvpnFile) -> OvpnNode:
         raise ValueError(f"{ovpn_file.name}: 不支援的 proto：{proto}")
 
     if not has_directive(text, "auth-user-pass") and not (cert and key):
-        print(f"[WARN] {ovpn_file.name}: 找不到 auth-user-pass，也沒有 cert/key，請確認 ovpn 是否完整。")
+        toolkit_log.emit(f"[WARN] {ovpn_file.name}: 找不到 auth-user-pass，也沒有 cert/key，請確認 ovpn 是否完整。")
 
     return OvpnNode(
         source=ovpn_file.name,
@@ -605,7 +607,7 @@ def write_endpoint_tree(
             encoding="utf-8",
             newline="\n",
         )
-        print(f"[WRITE] {path} ({len(provider_nodes)} nodes: UDP + TCP)")
+        toolkit_log.emit(f"[WRITE] {path} ({len(provider_nodes)} nodes: UDP + TCP)")
 
 
 
@@ -658,27 +660,27 @@ def write_single_yaml(
         encoding="utf-8",
         newline="\n",
     )
-    print(f"[WRITE] {path} ({len(nodes)} nodes, aggregate)")
+    toolkit_log.emit(f"[WRITE] {path} ({len(nodes)} nodes, aggregate)")
 
 def print_summary(nodes) -> None:
     countries = country_codes_in_nodes(nodes)
     endpoint_stems = endpoint_stems_in_nodes(nodes)
     multi_endpoint_countries = get_multi_endpoint_country_codes(nodes)
 
-    print(f"節點總數：{len(nodes)}")
-    print(f"國家數：{len(countries)}")
-    print(f"endpoint 數：{len(endpoint_stems)}")
-    print(f"endpoint provider YAML：{len(endpoint_stems)}（每 endpoint 一份 pia-ov.yaml，內含 UDP + TCP）")
+    toolkit_log.emit(f"節點總數：{len(nodes)}")
+    toolkit_log.emit(f"國家數：{len(countries)}")
+    toolkit_log.emit(f"endpoint 數：{len(endpoint_stems)}")
+    toolkit_log.emit(f"endpoint provider YAML：{len(endpoint_stems)}（每 endpoint 一份 pia-ov.yaml，內含 UDP + TCP）")
 
     if multi_endpoint_countries:
-        print(f"多 endpoint 國家數：{len(multi_endpoint_countries)}")
+        toolkit_log.emit(f"多 endpoint 國家數：{len(multi_endpoint_countries)}")
         for cc in sorted(multi_endpoint_countries):
             stems = sorted({
                 endpoint_stem(node)
                 for node in nodes
                 if node.country_code == cc
             })
-            print(f"  {country_alpha2(cc)}: {len(stems)} endpoints")
+            toolkit_log.emit(f"  {country_alpha2(cc)}: {len(stems)} endpoints")
 
 
 def topology_paths(nodes) -> list[str]:
@@ -720,7 +722,7 @@ def generate_openvpn(
     if exclude_streaming:
         streaming = [item for item in ovpn_inputs if is_streaming_optimized_source(item.name)]
         if streaming:
-            print(f"[INFO] 已排除 {len(streaming)} 個 PIA Streaming Optimized profile。")
+            toolkit_log.emit(f"[INFO] 已排除 {len(streaming)} 個 PIA Streaming Optimized profile。")
         ovpn_inputs = [item for item in ovpn_inputs if not is_streaming_optimized_source(item.name)]
 
     nodes = []
@@ -754,7 +756,7 @@ def generate_openvpn(
             password=password,
         )
         if sync_override and not sync_override_topology(nodes):
-            print("[INFO] repo override 不在目前 source tree；略過 PIA OpenVPN topology sync。")
+            toolkit_log.emit("[INFO] repo override 不在目前 source tree；略過 PIA OpenVPN topology sync。")
 
     print_summary(nodes)
 
@@ -825,7 +827,7 @@ def main() -> None:
         if is_streaming_optimized_source(ovpn_file.name)
     ]
     if streaming_optimized:
-        print(f"[INFO] 已固定排除 {len(streaming_optimized)} 個 PIA Streaming Optimized 節點。")
+        toolkit_log.emit(f"[INFO] 已固定排除 {len(streaming_optimized)} 個 PIA Streaming Optimized 節點。")
     ovpn_inputs = [
         ovpn_file for ovpn_file in ovpn_inputs
         if not is_streaming_optimized_source(ovpn_file.name)
@@ -844,7 +846,7 @@ def main() -> None:
         nodes = [node for node in nodes if stem_from_source(node.source) not in excluded_stems]
         excluded_count = before_count - len(nodes)
         if excluded_count:
-            print(f"[INFO] 已排除 {excluded_count} 個節點：{', '.join(sorted(excluded_stems))}")
+            toolkit_log.emit(f"[INFO] 已排除 {excluded_count} 個節點：{', '.join(sorted(excluded_stems))}")
 
     nodes = dedupe_nodes(nodes)
     apply_node_names(nodes, city_mode=args.city_mode)
@@ -872,7 +874,7 @@ def main() -> None:
             password=args.password,
         )
 
-    print(f"OVPN 檔案數：{len(ovpn_inputs)}")
+    toolkit_log.emit(f"OVPN 檔案數：{len(ovpn_inputs)}")
     print_summary(nodes)
 
     has_tls_auth = any(node.tls_auth for node in nodes)
@@ -880,17 +882,17 @@ def main() -> None:
     has_comp_lzo = any(node.comp_lzo is not None for node in nodes)
 
     if has_tls_auth:
-        print("[WARN] 偵測到 tls-auth；請確認目前 Mihomo OpenVPN outbound 支援狀況。")
+        toolkit_log.emit("[WARN] 偵測到 tls-auth；請確認目前 Mihomo OpenVPN outbound 支援狀況。")
     else:
-        print("[OK] 未偵測到 tls-auth/key-direction。")
+        toolkit_log.emit("[OK] 未偵測到 tls-auth/key-direction。")
 
     if has_tls_crypt:
-        print("[INFO] 偵測到 tls-crypt。")
+        toolkit_log.emit("[INFO] 偵測到 tls-crypt。")
     else:
-        print("[INFO] 未偵測到 tls-crypt。")
+        toolkit_log.emit("[INFO] 未偵測到 tls-crypt。")
 
     if has_comp_lzo:
-        print(f"[OK] OpenVPN compress/comp-lzo 已映射為 comp-lzo: {COMPRESS_MAP_VALUE}。")
+        toolkit_log.emit(f"[OK] OpenVPN compress/comp-lzo 已映射為 comp-lzo: {COMPRESS_MAP_VALUE}。")
 
 
 if __name__ == "__main__":

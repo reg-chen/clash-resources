@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 from __future__ import annotations
 
+import toolkit_log
+
 import argparse
 import base64
 import getpass
@@ -348,7 +350,7 @@ def generate_wireguard(
     providers_root = out_dir / "providers"
     ov_index = read_openvpn_endpoint_index(providers_root)
 
-    print("[INFO] Fetching PIA server list...")
+    toolkit_log.emit("[INFO] Fetching PIA server list...")
     serverlist = fetch_json_first_line(SERVERLIST_URL, timeout)
     infos = collect_regions(serverlist, exclude_streaming=exclude_streaming)
     if not infos:
@@ -359,14 +361,14 @@ def generate_wireguard(
         aligned = [by_stem[stem] for stem in ov_index if stem in by_stem]
         if aligned:
             infos = aligned
-            print(f"[INFO] Aligning WireGuard to {len(infos)} existing pia-ov.yaml endpoint(s).")
+            toolkit_log.emit(f"[INFO] Aligning WireGuard to {len(infos)} existing pia-ov.yaml endpoint(s).")
 
-    print(f"[INFO] WireGuard regions selected: {len(infos)}")
-    print("[INFO] Authenticating with PIA...")
+    toolkit_log.emit(f"[INFO] WireGuard regions selected: {len(infos)}")
+    toolkit_log.emit("[INFO] Authenticating with PIA...")
     token = get_token(username, password, timeout)
-    print("[OK] Authentication succeeded.")
+    toolkit_log.emit("[OK] Authentication succeeded.")
 
-    print("[INFO] Loading PIA certificate authority...")
+    toolkit_log.emit("[INFO] Loading PIA certificate authority...")
     ca_pem = fetch_pia_ca(timeout)
     multi_countries = multi_country_codes(infos)
     endpoint_dirs = {
@@ -380,7 +382,7 @@ def generate_wireguard(
     failures: list[tuple[RegionInfo, str]] = []
     for index, info in enumerate(infos, start=1):
         wg_server = info.region["servers"]["wg"][0]
-        print(
+        toolkit_log.emit(
             f"[INFO] [{index}/{len(infos)}] {info.region.get('name')} — "
             f"provisioning {wg_server.get('cn')} ({wg_server.get('ip')})..."
         )
@@ -398,7 +400,7 @@ def generate_wireguard(
             ))
         except Exception as exc:
             failures.append((info, str(exc)))
-            print(f"[ERROR] {info.region.get('name')}: {exc}")
+            toolkit_log.emit(f"[ERROR] {info.region.get('name')}: {exc}")
 
     if not nodes:
         raise RuntimeError("所有 WireGuard endpoint provisioning 皆失敗。")
@@ -410,7 +412,7 @@ def generate_wireguard(
         path = providers_root / "pia-wg-all.yaml"
         path.write_text(build_single_yaml(nodes), encoding="utf-8", newline="\n")
         written.append(path)
-        print(f"[WRITE] {path} ({len(nodes)} nodes, aggregate)")
+        toolkit_log.emit(f"[WRITE] {path} ({len(nodes)} nodes, aggregate)")
     else:
         core.clear_generated_payloads(providers_root, "pia-wg.yaml")
         for node in nodes:
@@ -419,14 +421,14 @@ def generate_wireguard(
             path = endpoint_dir / "pia-wg.yaml"
             path.write_text(build_endpoint_yaml(node), encoding="utf-8", newline="\n")
             written.append(path)
-            print(f"[WRITE] {path}")
+            toolkit_log.emit(f"[WRITE] {path}")
 
         if sync_override and not sync_override_topology(written, providers_root):
-            print("[INFO] repo override 不在目前 source tree；略過 PIA WireGuard topology sync。")
+            toolkit_log.emit("[INFO] repo override 不在目前 source tree；略過 PIA WireGuard topology sync。")
 
-    print(f"[OK] WireGuard: {len(nodes)}/{len(infos)} regions, {len(written)} file(s).")
+    toolkit_log.emit(f"[OK] WireGuard: {len(nodes)}/{len(infos)} regions, {len(written)} file(s).")
     if failures:
-        print(f"[WARN] {len(failures)} region(s) failed.")
+        toolkit_log.emit(f"[WARN] {len(failures)} region(s) failed.")
     return written
 
 

@@ -15,7 +15,7 @@ import uuid
 from datetime import datetime
 from pathlib import Path
 
-from mrs_build import build, fetch_source_bytes, validate_source
+from mrs_build import build, fetch_source_bytes, validate_source, artifact_matches, file_digest, builder_source_identity
 from mrs_provenance import verify_source_snapshots
 from mrs_ip import SPAMHAUS_URL, parse_spamhaus_drop
 import controller
@@ -288,19 +288,12 @@ def digest(data):
     return hashlib.sha256(data).hexdigest()
 
 
-def file_digest(path):
-    with path.open("rb") as stream:
-        return hashlib.file_digest(stream, "sha256").hexdigest()
-
-
 def builder_identity():
     # Frozen EXE identity invalidates cache when the toolkit changes, including
     # parser semantics. Source runs use the same relevant Python files.
     if getattr(sys, "frozen", False):
         return file_digest(Path(sys.executable))
-    names = ("local_mrs.py", "mrs_build.py", "mrs_merge.py", "mrs_ip.py",
-             "mrs_overlap.py", "mrs_provenance.py")
-    return {name: file_digest(Path(__file__).parent / name) for name in names}
+    return {**builder_source_identity(), "local_mrs.py": file_digest(Path(__file__))}
 
 
 def fetch_spamhaus_daily(item):
@@ -311,16 +304,31 @@ def fetch_spamhaus_daily(item):
     target = cache / "spamhaus-drop-v4.jsonl"
     attempt = cache / "spamhaus-drop-v4.attempt"
     now = time.time()
-    if target.is_file() and 0 <= now - target.stat().st_mtime < 86400:
-        raw = target.read_bytes()
-        parse_spamhaus_drop(raw)
-        return raw
-    # Even failed requests must not trigger rapid repeated downloads.
+    stale = None
+    if target.is_file():
+        try:
+            raw = target.read_bytes()
+            parse_spamhaus_drop(raw)
+            age = max(0, now - target.stat().st_mtime)
+            if age < 86400:
+                return raw
+            stale = raw
+        except (OSError, ValueError):
+            toolkit_log.emit("WARNING: Spamhaus cached feed is invalid; not using it.")
+    def fallback(reason):
+        if stale is None:
+            raise RuntimeError(f"Spamhaus DROP unavailable: {reason}; no valid cached feed")
+        toolkit_log.emit(f"WARNING: Spamhaus DROP stale cache ({age / 3600:.1f}h): {reason}")
+        return stale
+    # A failed download must not trigger extra requests within the daily limit.
     if attempt.is_file() and now - attempt.stat().st_mtime < 86400:
-        raise RuntimeError("Spamhaus DROP download already attempted within 24 hours; existing MRS preserved")
+        return fallback("download already attempted within 24 hours")
     attempt.touch()
-    raw = fetch_source_bytes(item["source"], item["name"], attempts=1)
-    parse_spamhaus_drop(raw)
+    try:
+        raw = fetch_source_bytes(item["source"], item["name"], attempts=1)
+        parse_spamhaus_drop(raw)
+    except (OSError, ValueError, RuntimeError) as exc:
+        return fallback(type(exc).__name__)
     tmp = target.with_suffix(".tmp")
     try:
         tmp.write_bytes(raw)
@@ -358,7 +366,7 @@ def current_build(root, fingerprint, entries, source_bytes):
             return False
         for item in outputs:
             path = root / item["path"]
-            if path.stat().st_size != item["size_bytes"] or file_digest(path) != item["sha256"]:
+            if not artifact_matches(path, item):
                 return False
         return ((root / "local-mrs.yaml").read_text(encoding="utf-8") == override_yaml(root)
                 and all((root / path).is_file() for path in (
@@ -369,18 +377,20 @@ def current_build(root, fingerprint, entries, source_bytes):
 
 def _run(profile, selected, root, work, *, on_notify=None, on_diagnostic=None, on_status=None):
     def status(message):
-        print(message)
         if on_status is not None:
             on_status(message)
+        else:
+            toolkit_log.emit(message)
 
     def notify(root, outputs):
         try:
             pending = controller.refresh(root, profile, PROVIDERS, outputs, on_diagnostic=on_diagnostic)
         except Exception as exc:
             message = f"Controller refresh pending: {controller.describe_error(exc)}"
-            print(message)
             if on_diagnostic is not None:
                 on_diagnostic(message)
+            else:
+                toolkit_log.emit(message)
             pending = list(PROVIDERS) if controller.notify_enabled(profile) else []
         if on_notify is not None:
             on_notify(pending)
@@ -426,7 +436,7 @@ def _run(profile, selected, root, work, *, on_notify=None, on_diagnostic=None, o
             raise RuntimeError("Unexpected local MRS outputs")
         for item in outputs:
             path = stage / item["path"]
-            if path.stat().st_size != item["size_bytes"] or file_digest(path) != item["sha256"]:
+            if not artifact_matches(path, item):
                 raise RuntimeError("Local MRS verification failed")
         (stage / "local-mrs.yaml").write_text(override_yaml(root), encoding="utf-8")
         (stage / BUILD_STATE).write_text(json.dumps(fingerprint, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
@@ -452,12 +462,8 @@ def run(profile, *, on_notify=None, on_diagnostic=None):
     # Serialize log creation with the build, so a competing GUI/scheduled
     # invocation cannot truncate the active run's diagnostics.
     with build_lock(base / "build.lock"):
-        with toolkit_log.open_log(toolkit_log.MRS) as stream:
-            def record(message):
-                # Controller diagnostics are sanitized by describe_error.
-                # Bound each entry; the file is replaced on every invocation.
-                stream.write(str(message)[:4096] + "\n")
-                stream.flush()
+        with toolkit_log.capture(toolkit_log.MRS):
+            record = toolkit_log.emit
 
             def diagnostic(message):
                 record(message)

@@ -1,6 +1,8 @@
 """Discover the running Windows Mihomo executable without starting a core."""
 from __future__ import annotations
 
+import toolkit_log
+
 import csv
 import ctypes
 import ipaddress
@@ -170,7 +172,7 @@ def resolve(profile):
             continue
         seen.add(path)
         if _version_ok(path):
-            print(f"Mihomo compiler ({origin}): {path}")
+            toolkit_log.emit(f"Mihomo compiler ({origin}): {path}")
             return path
     if ambiguous:
         raise RuntimeError("偵測到多個 Mihomo 實例，無法唯一識別；請指定備援執行檔。")

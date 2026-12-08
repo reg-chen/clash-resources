@@ -127,7 +127,8 @@ class PublicationTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 parse_ip_rules(invalid, feodo=True)
 
-    def test_builder_compiles_only_published_outputs_and_tracks_all_inputs(self):
+    @mock.patch.object(mrs_build, "compiler_identity", return_value="compiler-v1")
+    def test_builder_compiles_only_published_outputs_and_tracks_all_inputs(self, identity):
         import io
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -157,7 +158,7 @@ class PublicationTests(unittest.TestCase):
             source_bytes[phishing_url] = b"9.9.9.9\n1.1.1.1\n"
             def download(req, **kwargs):
                 return io.BytesIO(source_bytes[req.full_url])
-            def convert(cmd, check, creationflags):
+            def convert(cmd, check, creationflags, **kwargs):
                 self.assertTrue(check)
                 self.assertEqual(creationflags, getattr(subprocess, "CREATE_NO_WINDOW", 0))
                 rules = set(Path(cmd[-2]).read_text().splitlines())
@@ -169,6 +170,7 @@ class PublicationTests(unittest.TestCase):
                     self.assertNotIn("8.8.8.8", rules)
                     self.assertNotIn("4.4.4.4", rules)
                 Path(cmd[-1]).write_bytes(b"MOCK-COMPILED-MRS")
+                return subprocess.CompletedProcess(cmd, 0, "", "")
             with mock.patch.object(mrs_build, "pin_source_url",
                                    side_effect=lambda url, cache: (url, "a" * 40)), \
                  mock.patch("urllib.request.urlopen", side_effect=download), \
@@ -179,6 +181,18 @@ class PublicationTests(unittest.TestCase):
                 compiler.reset_mock()
                 runpy.run_path(str(root / "tools/build-third-party-mrs.py"))
                 self.assertEqual(compiler.call_count, 4)  # Unchanged anti-AD is reused.
+                compiler.reset_mock()
+                (root / STANDALONE).write_bytes(b"CORRUPTED")
+                runpy.run_path(str(root / "tools/build-third-party-mrs.py"))
+                self.assertEqual(compiler.call_count, 5)
+                compiler.reset_mock()
+                identity.return_value = "compiler-v2"
+                runpy.run_path(str(root / "tools/build-third-party-mrs.py"))
+                self.assertEqual(compiler.call_count, 5)
+                compiler.reset_mock()
+                with mock.patch.object(mrs_build, "builder_source_identity", return_value={"builder": "changed"}):
+                    runpy.run_path(str(root / "tools/build-third-party-mrs.py"))
+                self.assertEqual(compiler.call_count, 5)
             report = (root / "overlap.md").read_text(encoding="utf-8")
             self.assertIn("| security-metamask | 2 | 1 | 1 |", report)
             self.assertIn("## SECURITY-IP（聯集 4）", report)
