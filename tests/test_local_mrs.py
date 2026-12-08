@@ -16,6 +16,24 @@ import toolkit_log
 
 
 class LocalMrsTests(unittest.TestCase):
+    def test_controller_settings_saved_independently_of_mrs_validation(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "local-mrs.json"
+            with mock.patch.object(local_mrs, "profile_path", return_value=path), \
+                 mock.patch.object(local_mrs.controller, "protect_secret", return_value="encrypted"), \
+                 mock.patch.object(local_mrs, "validate", side_effect=AssertionError("MRS validation")):
+                original = {"sources": [], "directory": "", "hours": 2, "mihomo": ""}
+                path.write_text(json.dumps(original), encoding="utf-8")
+                local_mrs.save_controller_settings(notify_mrs=False, notify_warp=True,
+                    url="https://127.0.0.1:9443", secret="private")
+                saved = local_mrs.load_profile()
+                for key, value in original.items():
+                    self.assertEqual(saved[key], value)
+                self.assertFalse(saved["notify_controller"])
+                self.assertTrue(saved["notify_warp_controller"])
+                self.assertEqual(saved["controller_secret_dpapi"], "encrypted")
+                self.assertEqual(saved["controller_url"], "https://127.0.0.1:9443")
+
     def test_arbitrary_hour_interval(self):
         for hours in (1, 2, 5, 7, 23, 24, 25, 48, 168, 744):
             self.assertEqual(local_mrs.validate_hours(hours), hours)

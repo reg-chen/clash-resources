@@ -754,6 +754,58 @@ class WarpScheduleDialog(StableDarkToplevel):
             messagebox.showerror("移除失敗", str(exc), parent=self)
 
 
+class ControllerSettingsDialog(StableDarkToplevel):
+    """Shared settings for rule and proxy provider refresh."""
+    def __init__(self, parent):
+        super().__init__(parent)
+        self.withdraw()
+        self.title("Controller 通知設定")
+        self.configure(fg_color=BG)
+        self.transient(parent)
+        profile = local_mrs.load_profile()
+        self.mrs_notify = tk.BooleanVar(value=controller.notify_enabled(profile))
+        self.warp_notify = tk.BooleanVar(value=profile.get("notify_warp_controller", False))
+        self.url = tk.StringVar(value=profile.get("controller_url", controller.DEFAULT_URL))
+        warning = ""
+        try:
+            secret = controller.unprotect_secret(profile.get("controller_secret_dpapi", ""))
+        except RuntimeError:
+            secret = ""
+            warning = "Controller Secret 無法解密，請重新輸入。"
+        self.secret = tk.StringVar(value=secret)
+        frame = ui_frame(self)
+        frame.pack(fill="both", expand=True, padx=16, pady=14)
+        frame.grid_columnconfigure(1, weight=1)
+        ui_check(frame, text="MRS 建置後通知", variable=self.mrs_notify).grid(row=0, column=0, columnspan=3, sticky="w", pady=4)
+        ui_check(frame, text="WARP 生成後通知", variable=self.warp_notify).grid(row=1, column=0, columnspan=3, sticky="w", pady=4)
+        ui_label(frame, text="Controller URL").grid(row=2, column=0, sticky="w", padx=(0, 8))
+        ui_entry(frame, textvariable=self.url).grid(row=2, column=1, columnspan=2, sticky="ew", pady=5)
+        ui_label(frame, text="Secret（選填）").grid(row=3, column=0, sticky="w", padx=(0, 8))
+        entry = ui_entry(frame, textvariable=self.secret, show="●")
+        entry.grid(row=3, column=1, sticky="ew", pady=5)
+        reveal = tk.BooleanVar(value=False)
+        ui_check(frame, text="顯示", variable=reveal, command=lambda: entry.configure(
+            show="" if reveal.get() else "●")).grid(row=3, column=2, padx=(8, 0))
+        ui_label(frame, text=warning or "兩種通知共用連線設定，獨立儲存。").grid(row=4, column=0, columnspan=3, sticky="w", pady=8)
+        actions = ui_frame(frame)
+        actions.grid(row=5, column=0, columnspan=3, sticky="e")
+        styled_button(actions, text="儲存設定", variant="primary", command=self.save).pack(side="left", padx=3)
+        styled_button(actions, text="取消", command=self.destroy).pack(side="left", padx=3)
+        self.update_idletasks()
+        center_dialog(self, parent, 560, 280)
+        present_dark_window(self, UI_COLORS)
+        self.grab_set()
+
+    def save(self):
+        try:
+            local_mrs.save_controller_settings(notify_mrs=self.mrs_notify.get(),
+                notify_warp=self.warp_notify.get(), url=self.url.get(), secret=self.secret.get())
+        except Exception as exc:
+            messagebox.showerror("Controller 設定失敗", str(exc), parent=self)
+            return
+        self.destroy()
+
+
 class MainWindow(ctk.CTk):
     # Prevent CTk's own withdraw/update cycle on startup. Instead, show the
     # prepared frame transparently, apply the DWM colors, then reveal it.
@@ -795,6 +847,10 @@ class MainWindow(ctk.CTk):
         self.out_dir = tk.StringVar()
         self.safe_paths = tk.BooleanVar(value=False)
 
+        toolbar = ui_frame(self)
+        toolbar.pack(fill="x", padx=12, pady=(8, 0))
+        styled_button(toolbar, text="Controller 通知設定", command=self._open_controller_settings).pack(side="right")
+
         self.tabs = ctk.CTkTabview(
             self, corner_radius=8, border_width=0, fg_color=PANEL,
             segmented_button_fg_color="#303947",
@@ -826,6 +882,12 @@ class MainWindow(ctk.CTk):
         present_dark_window(self, UI_COLORS)
         self.after(100, self._pump)
 
+    def _open_controller_settings(self):
+        try:
+            ControllerSettingsDialog(self)
+        except Exception as exc:
+            messagebox.showerror("Controller 設定失敗", str(exc), parent=self)
+
     def _build_mrs(self):
         root = self.mrs_tab
         try:
@@ -838,15 +900,6 @@ class MainWindow(ctk.CTk):
         self.mrs_exe = tk.StringVar(value=profile.get("mihomo", ""))
         self.mrs_hours = tk.StringVar(value=str(profile.get("hours", 2)))
         self.mrs_status = tk.StringVar(value="本機建置；不會上傳規則。")
-        self.mrs_notify = tk.BooleanVar(value=profile.get("notify_controller", profile.get("notify_mihomo", True)))
-        self.warp_notify = tk.BooleanVar(value=profile.get("notify_warp_controller", False))
-        self.mrs_controller_url = tk.StringVar(value=profile.get("controller_url", controller.DEFAULT_URL))
-        try:
-            secret = controller.unprotect_secret(profile.get("controller_secret_dpapi", ""))
-        except RuntimeError:
-            secret = ""
-            self.mrs_status.set("Controller Secret 無法解密，請重新輸入。")
-        self.mrs_secret = tk.StringVar(value=secret)
         form = ui_frame(root)
         form.pack(fill="x", padx=12, pady=(6, 4))
         form.grid_columnconfigure(1, weight=1)
@@ -865,18 +918,6 @@ class MainWindow(ctk.CTk):
         self.mrs_hours_entry = ui_entry(form, textvariable=self.mrs_hours, width=8)
         self.mrs_hours_entry.grid(row=2, column=1, sticky="w", pady=4)
         ui_label(form, text=f"{local_mrs.MIN_HOURS}–{local_mrs.MAX_HOURS} 小時").grid(row=2, column=2, sticky="w")
-        notifications = ui_frame(form)
-        notifications.grid(row=3, column=0, columnspan=3, sticky="w", pady=3)
-        ui_check(notifications, text="MRS 建置後通知", variable=self.mrs_notify).pack(side="left", padx=(0, 12))
-        ui_check(notifications, text="WARP 生成後通知", variable=self.warp_notify).pack(side="left")
-        ui_label(form, text="Controller URL（共用）").grid(row=4, column=0, sticky="w")
-        ui_entry(form, textvariable=self.mrs_controller_url).grid(row=4, column=1, columnspan=2, sticky="ew", pady=3)
-        ui_label(form, text="Secret（選填）").grid(row=5, column=0, sticky="w")
-        self.mrs_secret_entry = ui_entry(form, textvariable=self.mrs_secret, show="●")
-        self.mrs_secret_entry.grid(row=5, column=1, sticky="ew", pady=3)
-        reveal = tk.BooleanVar(value=False)
-        ui_check(form, text="顯示", variable=reveal, command=lambda: self.mrs_secret_entry.configure(
-            show="" if reveal.get() else "●")).grid(row=5, column=2, padx=(8, 0))
         tools = ui_frame(root)
         tools.pack(fill="x", padx=12, pady=4)
         ui_label(tools, text="情報來源").pack(side="left")
@@ -904,13 +945,10 @@ class MainWindow(ctk.CTk):
         styled_button(actions, text="移除排程", command=lambda: self._mrs_schedule("remove")).pack(side="left", padx=3)
 
     def _mrs_profile(self):
-        profile = {"sources": [name for name, var in self.mrs_vars.items() if var.get()],
-                   "directory": self.mrs_directory.get().strip(), "mihomo": self.mrs_exe.get().strip(),
-                   "hours": int(self.mrs_hours.get()),
-                   "notify_controller": self.mrs_notify.get(),
-                   "notify_warp_controller": self.warp_notify.get(),
-                   "controller_url": self.mrs_controller_url.get().strip(),
-                   "controller_secret_dpapi": controller.protect_secret(self.mrs_secret.get())}
+        profile = local_mrs.load_profile()
+        profile.update(sources=[name for name, var in self.mrs_vars.items() if var.get()],
+                       directory=self.mrs_directory.get().strip(), mihomo=self.mrs_exe.get().strip(),
+                       hours=int(self.mrs_hours.get()))
         if profile["directory"]:
             root = Path(profile["directory"]).expanduser().resolve()
             if local_mrs.needs_takeover(root):

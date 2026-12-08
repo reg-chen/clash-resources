@@ -11,7 +11,7 @@
 
 | 上游 | 用途 | 授權 | 授權原文 |
 | --- | --- | --- | --- |
-| [HaGeZi DNS Blocklists](https://github.com/hagezi/dns-blocklists) | TIF Medium／Fake／DynDNS／TIF IPv4、Native Trackers、Popup Ads 等來源 | **GPL-3.0** | [GPL-3.0](licenses/GPL-3.0.txt) |
+| [HaGeZi DNS Blocklists](https://github.com/hagezi/dns-blocklists) | TIF Full／Fake／DynDNS／Badware Hoster／TIF IPv4、Native Trackers、Popup Ads 等來源 | **GPL-3.0** | [GPL-3.0](licenses/GPL-3.0.txt) |
 | [Loyalsoldier/clash-rules](https://github.com/Loyalsoldier/clash-rules) | `reject.txt` 廣告規則 | **GPL-3.0** | [GPL-3.0](licenses/GPL-3.0.txt) |
 | [Phishing.Database](https://github.com/Phishing-Database/Phishing.Database) | Phishing domain／ACTIVE IPv4 feed | **MIT** | [原作者及 MIT 全文](licenses/MIT-Phishing.Database.txt) |
 | [MetaMask eth-phishing-detect](https://github.com/MetaMask/eth-phishing-detect) | `src/config.json` Web3 phishing domain／IPv4 blocklist | **DBAD v1.2** | [原作者及完整授權](licenses/DBAD-1.2-MetaMask.txt) |

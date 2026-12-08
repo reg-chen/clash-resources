@@ -27,7 +27,7 @@ SOURCES = json.loads((ROOT / "tools/third-party-mrs-sources.json").read_text())
 
 class PublicationTests(unittest.TestCase):
     def test_registry_manifest_and_profiles_match_published_artifacts(self):
-        self.assertEqual(len(SOURCES), 22)
+        self.assertEqual(len(SOURCES), 23)
         self.assertEqual({s["name"] for s in SOURCES if s.get("behavior") == "ipcidr"},
                          {"security-ip-hagezi", "security-ip-feodo", "security-ip-phishing"})
         self.assertEqual({s["name"] for s in SOURCES if s.get("behavior") == "domain-ipcidr"},
@@ -49,7 +49,8 @@ class PublicationTests(unittest.TestCase):
                 self.assertEqual(published_inputs, registered_inputs)
             else:
                 # Before the first build of the new source, the published manifest is still valid.
-                self.assertIn(published_inputs, (registered_inputs, registered_inputs - {"security-metamask"}))
+                self.assertIn(published_inputs, (registered_inputs, registered_inputs - {"security-hoster"},
+                                                 registered_inputs - {"security-metamask", "security-hoster"}))
         for item in manifest["inputs"]:
             category = item["name"].split("-", 1)[0]
             expected = {IP_TARGET} if item["name"].startswith("security-ip-") else {f"rules/{category}/mrs/combined.mrs"}

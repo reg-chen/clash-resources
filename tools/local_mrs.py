@@ -108,6 +108,21 @@ def validate(profile):
 
 def save_profile(profile):
     validate(profile)
+    _write_profile(profile)
+
+
+def save_controller_settings(*, notify_mrs, notify_warp, url, secret):
+    """Persist shared notification settings without requiring a valid MRS build."""
+    profile = load_profile()
+    url = controller.normalize_url(url)
+    profile.update(notify_controller=bool(notify_mrs),
+                   notify_warp_controller=bool(notify_warp),
+                   controller_url=url,
+                   controller_secret_dpapi=controller.protect_secret(secret))
+    _write_profile(profile)
+
+
+def _write_profile(profile):
     path = profile_path()
     path.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=path.parent, delete=False) as file:
