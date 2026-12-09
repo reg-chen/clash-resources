@@ -7,6 +7,7 @@ payload:
   - DOMAIN,ani.gamer.com
   - DOMAIN-SUFFIX,gamer.com.tw
   - DOMAIN-SUFFIX,gamer.com
+  - DOMAIN-SUFFIX,bahamut.com.tw
 
   # Disney+：內容與可用性依所在國家 / 地區而異
   - DOMAIN-SUFFIX,disneyplus.com
