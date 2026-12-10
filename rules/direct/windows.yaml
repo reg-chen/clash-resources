@@ -43,6 +43,14 @@ payload:
   - PROCESS-NAME,WidgetService.exe
 
   # ==========================================================
+  # 🟩 Windows WSA
+  # ==========================================================
+  - PROCESS-NAME,WSA-Next.exe
+  - PROCESS-NAME,WsaClient.exe
+  - PROCESS-NAME,WsaService.exe
+  - PROCESS-NAME,wslservice.exe
+
+  # ==========================================================
   # 🟩 Windows other
   # ==========================================================
   - PROCESS-NAME,TextInputHost.exe
