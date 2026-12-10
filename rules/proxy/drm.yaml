@@ -48,6 +48,9 @@ payload:
   - DOMAIN,wmf.warnermediacdn.com
   - DOMAIN,wmff.warnermediacdn.com
 
+  # Sony Account (shared identity for Sound Connect and other Sony services)
+  - DOMAIN-SUFFIX,account.sony.com
+
   # PlayStation Network
   - DOMAIN-SUFFIX,playstation.com
   - DOMAIN-SUFFIX,playstation.net

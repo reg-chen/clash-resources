@@ -91,6 +91,13 @@ rule-providers:
     url: https://rules.reginald.win/direct/media.yaml
     path: ./rules/direct/media.yaml
 
+  direct-web:
+    <<: *RULE-PROVIDER
+    type: http
+    behavior: classical
+    url: https://rules.reginald.win/direct/web.yaml
+    path: ./rules/direct/web.yaml
+
   # Local-only private rules. Clash Party treats a missing file as an empty provider;
   # creating/saving private.yaml later takes effect without changing this profile.
   direct-private:
@@ -175,6 +182,7 @@ rules:
   - RULE-SET,direct-windows,DIRECT
   - RULE-SET,direct-process,DIRECT
   - RULE-SET,direct-media,DIRECT
+  - RULE-SET,direct-web,DIRECT
   - RULE-SET,direct-private,DIRECT
 
   - RULE-SET,route-ai,DIRECT

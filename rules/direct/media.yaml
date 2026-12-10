@@ -21,9 +21,3 @@ payload:
   - DOMAIN,brave-core-ext.s3.brave.com
   - DOMAIN,componentupdater.brave.com
   - DOMAIN,updates.bravesoftware.com
-
-  # Google Search (exact host only)
-  - DOMAIN,www.google.com
-
-  # Sony Account (shared identity for Sound Connect and other Sony services)
-  - DOMAIN-SUFFIX,account.sony.com

@@ -51,6 +51,13 @@ rule-providers:
     behavior: classical
     url: https://rules.reginald.win/direct/media.yaml
     path: ./rules/direct/media.yaml
+
+  direct-web:
+    <<: *RULE-PROVIDER
+    type: http
+    behavior: classical
+    url: https://rules.reginald.win/direct/web.yaml
+    path: ./rules/direct/web.yaml
   route-ai:
     <<: *RULE-PROVIDER
     type: http
@@ -123,6 +130,7 @@ rules:
   - RULE-SET,direct-dns,DIRECT
   - RULE-SET,direct-ios,DIRECT
   - RULE-SET,direct-media,DIRECT
+  - RULE-SET,direct-web,DIRECT
   - RULE-SET,route-ai,DIRECT
   - RULE-SET,route-hls,DIRECT
   - RULE-SET,route-drm,DIRECT
