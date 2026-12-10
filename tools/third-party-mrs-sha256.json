@@ -1,10 +1,10 @@
 {
   "ads-antiad": "b121cd6fa4960d61f0578fb74b9eadd73a37728b521e1af212cfc9eb9fc7bbf0",
   "ads-loyalsoldier": "90028c2c9750913b144c430dca740e77637db37713d385d0d9ef47178e1a2eb2",
-  "ads-popup": "e132afc804def1e9d3cf821fb43c817366ec7c7701fd17dbaa0c682e6b7845b9",
+  "ads-popup": "1d2d0ec475dd936c70fd49276cdfd17b2107db1c162c676cbb561e1e04cb3c9a",
   "privacy-cname-adguard": "4f974b2ba5f87edbe4f6293dea9d8ddeba7ea06646f6d39e8ff2945875aeed01",
   "privacy-native-amazon": "216a0d227aa0d2197720930eec5767665366014a95b7a0e14e89c4083c62dfff",
-  "privacy-native-apple": "65bafc515ac6d886c7ab4a50d73acd6dc14a4232fac8afdb9352e129b0f1e755",
+  "privacy-native-apple": "1024acf1b710ddcb5c598078750199d639a295c091897c3c760f1c1c6f825423",
   "privacy-native-huawei": "85e9c89e072dbecfa4c737531bb9a831f4ca86a3d20f18c80e69e774b96e554b",
   "privacy-native-lgwebos": "32ab23863151fd3f55e887cb1a696b2dad893cb1f8c0eb115ef359de9371ffcd",
   "privacy-native-oppo-realme": "e7e1c3d8ebdfad569ceef2df9f3e1d9749472eae643763df57ff7228db1f0790",
@@ -14,13 +14,13 @@
   "privacy-native-vivo": "fa14da561e3d3dc2758e44973ace20d4428ee9a28debcaae240e3f4f7a68413a",
   "privacy-native-winoffice": "2010431d5dfc2926e73e7285a1c5ca35f257d219c999daa83dfa3cc02e8006fc",
   "privacy-native-xiaomi": "5d044694e3f3b4e4da3e2c2d2c18c364b8c7e60860dc4d0d5b109a9e345b0d65",
-  "security-dyndns": "9fa5df6cc5bdcd845d1b86c5ad126aa4662a24841556e16bcb5aa6faa0f052a3",
-  "security-fake": "bf5b570b1e4bb46f41852894840ae27a89c61d507ad0658447578a3588156228",
+  "security-dyndns": "d619df098d8032ee612b3bc14ae3f2a1b8f0c943ed83d50effb3e3e9f8b4c675",
+  "security-fake": "b1d536177e29241dcd7b291d8e65f252cf58aba44346761c3b9d9679c78a2b58",
   "security-hoster": "4f0ca2831bf745300bf46a63ff2ff0b5fb98ec79394f85d7438620203f8325cf",
   "security-ip-feodo": "7c72fe807208617db78267d93ec45b2ef020c7cbcd2127b271d57a659f300bd8",
-  "security-ip-hagezi": "ae88150175c54eec837c62869704393835f348145b22773aca385490c886f27e",
+  "security-ip-hagezi": "4f554d0f9a452b2bcf21f51b057b2109879d874be2601912c8a4b23705b9f135",
   "security-ip-phishing": "e04cf6bf2f80cdf24c4e4fac2d08d4201e5a7ab52c4b7496364f0bc988f82e93",
-  "security-metamask": "d07b1b06e1fc6701cee803b38cb686ce21153e8fb4a8f691ee9184c0c4d3b7ef",
+  "security-metamask": "af81d2e8fc0e8c36a1099ea7c7233e7ba4f4f4ec555128cac12700cdb3265d84",
   "security-phishing": "6c389d3a3ecf796166b0a631d0063f991d0361ca333104242ab153d5b9ae0536",
-  "security-threat": "ca1af92438af3f528f8820f20eadbe71c510690c59464a286bc4aa1d39b29baf"
+  "security-threat": "4aa19553e9311f3d673c4a5cc7e9cd484190c53e2eb2cc1633cae6559ffa5e2e"
 }
