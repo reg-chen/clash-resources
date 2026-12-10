@@ -1,3 +1,0 @@
-payload:
-  # Google Search (exact host only)
-  - DOMAIN,www.google.com

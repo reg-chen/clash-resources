@@ -3,6 +3,7 @@ payload:
   - DOMAIN-SUFFIX,twitch.tv
   - DOMAIN,k.twitchcdn.net
   # - DOMAIN-SUFFIX,google.com
+  - DOMAIN,www.google.com
   - DOMAIN,accounts.google.com
   - DOMAIN,myaccount.google.com
 

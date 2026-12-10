@@ -385,14 +385,6 @@ rule-providers:
     url: "https://rules.reginald.win/direct/media.yaml"
     path: "P:\\Clash\\rules\\direct\\media.yaml"
 
-  # General websites requiring a direct connection
-  direct-web:
-    <<: *RULE-PROVIDER
-    type: http
-    behavior: classical
-    url: "https://rules.reginald.win/direct/web.yaml"
-    path: "P:\\Clash\\rules\\direct\\web.yaml"
-
   # =====================================================================
   # 🟩 私有 DIRECT（僅本機，不上 GitHub）
   # =====================================================================
@@ -508,7 +500,6 @@ rules:
   - RULE-SET,direct-windows,DIRECT-PROXY
   - RULE-SET,direct-process,DIRECT-PROXY
   - RULE-SET,direct-media,DIRECT-PROXY
-  - RULE-SET,direct-web,DIRECT-PROXY
   - RULE-SET,direct-private,DIRECT-PROXY
 
   # =====================================================================
