@@ -1,0 +1,287 @@
+//! Public Git publication: immutable upstream sources, exact archived bytes,
+//! separate standalone iOS output, and the existing schema-2 manifest.
+//! The checkout is a candidate tree. Git commits only after complete validation.
+use anyhow::{ensure,Context,Result};
+use reqwest::blocking::Client;
+use serde_json::{json,Map,Value};
+use std::{collections::{BTreeMap,BTreeSet},fs,io::Read,path::{Path,PathBuf},process::Command,time::Duration};
+use crate::{build,logging::Sink,merge::{CATEGORIES,OUTPUTS,ExternalConverter},source::{self,Fetcher,Source},provenance::{self,Input,MANIFEST,HASHES}};
+
+const STANDALONE:&str="rules/ads/mrs/antiad.mrs";
+const CATALOG:&str="tools/third-party-mrs-sources.json";
+const PROFILE_NAMES:[&str;4]=["desktop","android-firewall-only","windows-firewall-only","ios-firewall-only"];
+#[derive(Clone)]
+struct Entry{source:Source,original:Map<String,Value>,target:Option<String>}
+fn entries(root:&Path)->Result<Vec<Entry>>{
+    let rows:Vec<Map<String,Value>>=serde_json::from_slice(&fs::read(root.join(CATALOG))?)?;
+    let mut seen=BTreeSet::new();
+    let mut result=Vec::new();
+    for original in rows{
+        let mut entry=original.clone();
+        let target=entry.remove("target").map(|v|v.as_str().map(str::to_owned).context("Invalid standalone target")).transpose()?;
+        let s=Source{entry};
+        s.validate(!s.local_only())?;
+        ensure!(seen.insert(s.name().to_owned()),"Duplicate source");
+        if let Some(t)=&target{
+            ensure!(!s.local_only() && !s.live() && s.name()=="ads-antiad" && t==STANDALONE && s.format()=="yaml" && s.behavior().is_empty(),"Unsupported standalone publication target");
+        }
+        if !s.local_only(){result.push(Entry{source:s,original,target});}
+    }
+    ensure!(result.iter().filter(|e|e.target.is_some()).count()==1,"Missing standalone iOS source");
+    Ok(result)
+}
+fn raw_parts(url:&str)->Result<[&str;4]>{
+    let rest=url.strip_prefix("https://raw.githubusercontent.com/").context("Unsupported Raw URL")?;
+    let p:Vec<_>=rest.splitn(4,'/').collect();
+    ensure!(p.len()==4 && p[..3].iter().all(|v|!v.is_empty() && *v!="." && *v!=".." && v.bytes().all(|b|b.is_ascii_alphanumeric()||b"._-".contains(&b))),"Unsafe Raw URL");
+    ensure!(p[3].split('/').all(|v|!v.is_empty() && v!="." && v!=".." && v.bytes().all(|b|b.is_ascii_alphanumeric()||b"._-~".contains(&b))),"Unsafe Raw path");
+    Ok([p[0],p[1],p[2],p[3]])
+}
+fn sha40(s:&str)->bool{s.len()==40 && s.bytes().all(|b|b.is_ascii_digit()||b'a'<=b&&b<=b'f')}
+fn pinned(s:&Source,sha:&str)->Result<(String,String)>{
+    ensure!(sha40(sha),"Invalid upstream commit SHA");
+    let [owner,repo,_,path]=raw_parts(s.url())?;
+    Ok((format!("https://raw.githubusercontent.com/{owner}/{repo}/{sha}/{path}"),format!("https://github.com/{owner}/{repo}/commit/{sha}")))
+}
+fn revision(client:&Client,s:&Source,cache:&mut BTreeMap<String,String>)->Result<String>{
+    let [owner,repo,branch,_]=raw_parts(s.url())?;
+    let key=format!("{owner}/{repo}/{branch}");
+    if let Some(v)=cache.get(&key){return Ok(v.clone())}
+    let url=format!("https://api.github.com/repos/{owner}/{repo}/commits/{branch}");
+    let mut request=client.get(url).header("Accept","application/vnd.github+json");
+    if let Ok(token)=std::env::var("GH_TOKEN"){if !token.is_empty(){request=request.bearer_auth(token);}}
+    let resp=request.send()?.error_for_status()?;
+    let mut raw=Vec::new();resp.take(2*1024*1024+1).read_to_end(&mut raw)?;
+    ensure!(raw.len()<=2*1024*1024,"Oversized revision response");
+    let v:Value=serde_json::from_slice(&raw)?;
+    let sha=v["sha"].as_str().filter(|v|sha40(v)).context("Invalid GitHub revision response")?.to_owned();
+    cache.insert(key,sha.clone());Ok(sha)
+}
+fn read_manifest(root:&Path)->Result<Value>{
+    let v:Value=serde_json::from_slice(&fs::read(root.join(MANIFEST))?)?;
+    ensure!(v["schema"]==2 && v["inputs"].is_array() && v["outputs"].is_array(),"Invalid public manifest");
+    Ok(v)
+}
+fn previous_input<'a>(manifest:&'a Value,name:&str)->Option<&'a Value>{
+    manifest["inputs"].as_array()?.iter().find(|v|v["name"].as_str()==Some(name))
+}
+fn output_paths(entry:&Entry)->Vec<String>{
+    let s=&entry.source;
+    let mut p=Vec::new();
+    if s.behavior()!="ipcidr"{p.push(format!("rules/{}/mrs/combined.mrs",s.category()));}
+    if matches!(s.behavior(),"ipcidr"|"domain-ipcidr"){p.push(OUTPUTS[3].into());}
+    if let Some(t)=&entry.target{p.push(t.clone());}
+    p.sort();p
+}
+fn verify_record(root:&Path,e:&Entry,v:&Value)->Result<()>{
+    let s=&e.source;
+    ensure!(v["name"]==s.name() && v["format"]==s.format() && v["source_url"]==s.url(),"Source identity differs: {}",s.name());
+    let rel=provenance::snapshot_relative(s.name(),s.format())?;
+    ensure!(v["source_snapshot_path"]==rel && v["output_paths"]==json!(output_paths(e)),"Invalid source mapping: {}",s.name());
+    if s.live(){
+        ensure!(v["source_type"]=="live" && v["source_commit_sha"].is_null() && v["pinned_source_url"].is_null() && v["source_commit_url"].is_null(),"Invalid live provenance");
+    }else{
+        let sha=v["source_commit_sha"].as_str().context("Missing upstream commit")?;
+        let (url,page)=pinned(s,sha)?;
+        ensure!(v["pinned_source_url"]==url && v["source_commit_url"]==page,"Invalid pinned provenance");
+    }
+    let f=checked(root,&rel)?;
+    ensure!(f.is_file() && v["source_size_bytes"].as_u64()==Some(f.metadata()?.len()) && v["source_sha256"]==provenance::file_digest(&f)?,"Source hash/size mismatch: {rel}");
+    Ok(())
+}
+fn checked(root:&Path,relative:&str)->Result<PathBuf>{
+    let mut path=root.to_owned();
+    for part in relative.split('/'){
+        ensure!(!part.is_empty() && part!="." && part!=".." && !part.contains('\\'),"Unsafe path");
+        path.push(part);
+        if let Ok(m)=fs::symlink_metadata(&path){ensure!(!m.file_type().is_symlink(),"Symlink rejected: {}",path.display());}
+    }
+    Ok(path)
+}
+fn output_record(root:&Path,path:&str)->Result<Value>{
+    ensure!(OUTPUTS.contains(&path)||path==STANDALONE,"Unexpected output");
+    let file=checked(root,path)?;
+    let size=file.metadata()?.len();
+    ensure!(file.is_file() && size>=8,"Missing MRS output");
+    Ok(json!({"path":path,"size_bytes":size,"sha256":provenance::file_digest(&file)?}))
+}
+fn verify_profiles(root:&Path)->Result<()>{
+    for profile in PROFILE_NAMES{
+        let text=fs::read_to_string(root.join(format!("configs/{profile}.yaml")))?;
+        let ios=profile=="ios-firewall-only";
+        let expected:BTreeSet<_>=if ios{[STANDALONE].into_iter().collect()}else{OUTPUTS.into_iter().collect()};
+        let found:BTreeSet<_>=text.split_whitespace().filter_map(|s|{
+            let s=s.trim_matches(['\'','"']);
+            let rel=s.strip_prefix("https://rules.reginald.win/")?;
+            rel.ends_with(".mrs").then(||format!("rules/{rel}"))
+        }).collect();
+        ensure!(found==expected.iter().map(|s|s.to_string()).collect(),"Unexpected MRS profile URLs: {profile}");
+        let ids:Vec<_>=if ios{vec!["ads-antiad"]}else{vec!["combined-security","combined-security-ip","combined-privacy","combined-ads"]};
+        for id in ids{
+            ensure!(text.lines().filter(|line|*line==format!("  {id}:")).count()==1,"Missing/duplicate provider {id}: {profile}");
+            let rule=if id=="combined-security-ip"{format!("- RULE-SET,{id},REJECT,no-resolve")}else{format!("- RULE-SET,{id},REJECT")};
+            ensure!(text.lines().filter(|line|line.trim()==rule).count()==1,"Missing/duplicate rule {id}: {profile}");
+        }
+        if !ios{
+            let lines:Vec<_>=text.lines().map(str::trim).collect();
+            ensure!(lines.windows(2).any(|v|v==["- RULE-SET,combined-security,REJECT","- RULE-SET,combined-security-ip,REJECT,no-resolve"]),"Security IP ordering differs: {profile}");
+        }
+    }
+    Ok(())
+}
+fn validate_manifest(root:&Path,registry:&[Entry],manifest:&Value,current:bool)->Result<()>{
+    let mut names=BTreeSet::new();
+    let mut hashes=BTreeMap::new();
+    for v in manifest["inputs"].as_array().context("Invalid manifest inputs")?{
+        let name=v["name"].as_str().context("Missing source name")?;
+        ensure!(names.insert(name),"Duplicate source");
+        let e=registry.iter().find(|e|e.source.name()==name).context("Unregistered/publication-forbidden source")?;
+        verify_record(root,e,v)?;
+        hashes.insert(name.to_owned(),v["source_sha256"].as_str().context("Missing hash")?.to_owned());
+    }
+    ensure!(!names.is_empty() && (!current || names.len()==registry.len()),"Incomplete published sources");
+    let stored:BTreeMap<String,String>=serde_json::from_slice(&fs::read(root.join(HASHES))?)?;
+    ensure!(stored==hashes,"Published SHA256 map differs");
+    let expected:BTreeSet<_>=OUTPUTS.into_iter().chain([STANDALONE]).collect();
+    let mut paths=BTreeSet::new();
+    for v in manifest["outputs"].as_array().context("Invalid manifest outputs")?{
+        let path=v["path"].as_str().context("Missing output path")?;
+        ensure!(paths.insert(path),"Duplicate output");
+        let actual=output_record(root,path)?;
+        ensure!(v["sha256"]==actual["sha256"] && v["size_bytes"]==actual["size_bytes"],"Output hash/size mismatch: {path}");
+    }
+    ensure!(paths==expected,"Incomplete published outputs");
+    for category in CATEGORIES{
+        for item in fs::read_dir(root.join(format!("rules/{category}/mrs")))?{
+            let path=item?.path();
+            if path.extension().and_then(|s|s.to_str())==Some("mrs"){
+                let rel=path.strip_prefix(root)?.to_str().context("Invalid path encoding")?;
+                ensure!(expected.contains(rel),"Unexpected published MRS: {rel}");
+            }
+        }
+    }
+    Ok(())
+}
+pub fn verify(root:&Path,current:bool)->Result<()>{
+    let registry=entries(root)?;
+    validate_manifest(root,&registry,&read_manifest(root)?,current)?;
+    verify_profiles(root)
+}
+fn compile_standalone(compiler:&Path,stage:&Path,entry:&Entry,input:&Value,old:&Value,root:&Path,offline:bool,sink:&mut impl Sink)->Result<Value>{
+    let target=entry.target.as_deref().context("Missing standalone target")?;
+    let source=input["source_snapshot_path"].as_str().context("Missing source snapshot")?;
+    let fingerprint=json!({"schema":1,"entry":entry.original,"source":input["source_sha256"],"compiler":provenance::file_digest(compiler)?,"builder":provenance::file_digest(&std::env::current_exe()?)?});
+    let output=checked(stage,target)?;
+    fs::create_dir_all(output.parent().unwrap())?;
+    let prior=old["outputs"].as_array().and_then(|v|v.iter().find(|v|v["path"]==target));
+    let same=!offline && prior.is_some_and(|v|v["build_fingerprint"]==fingerprint && output_record(root,target).is_ok_and(|actual|actual["sha256"]==v["sha256"]&&actual["size_bytes"]==v["size_bytes"]));
+    if same{fs::copy(checked(root,target)?,&output)?;}else{
+        let r=Command::new(compiler).args(["convert-ruleset","domain",entry.source.format()]).arg(checked(stage,source)?).arg(&output).output()?;
+        for bytes in [&r.stdout,&r.stderr]{for line in String::from_utf8_lossy(bytes).lines(){sink.emit(line)?;}}
+        ensure!(r.status.success(),"Standalone MRS conversion failed");
+    }
+    let mut record=output_record(stage,target)?;
+    record["build_fingerprint"]=fingerprint;
+    Ok(record)
+}
+pub fn build_public(root:&Path,compiler:&Path,offline:bool,sink:&mut impl Sink)->Result<()>{
+    let registry=entries(root)?;
+    verify_profiles(root)?;
+    let old=read_manifest(root)?;
+    validate_manifest(root,&registry,&old,offline)?;
+    let workspace=tempfile::tempdir()?;
+    let stage=tempfile::tempdir_in(workspace.path())?;
+    let api=Client::builder().https_only(true).redirect(reqwest::redirect::Policy::none()).timeout(Duration::from_secs(40)).user_agent("clash-resources-mrs-provenance").build()?;
+    let fetcher=source::HttpFetcher::new()?;
+    let mut revisions=BTreeMap::new();
+    let mut inputs=Vec::new();
+    for entry in &registry{
+        let s=&entry.source;
+        let prior=previous_input(&old,s.name());
+        let (raw,sha)=if offline{
+            let p=prior.context("Missing published input for offline check")?;
+            (fs::read(checked(root,p["source_snapshot_path"].as_str().context("Missing snapshot path")?)?)?,p["source_commit_sha"].as_str().map(str::to_owned))
+        }else if s.live(){(fetcher.fetch(s,3,sink)?,None)}else{
+            let sha=revision(&api,s,&mut revisions)?;
+            let (url,_)=pinned(s,&sha)?;
+            let mut pinned_source=s.clone();pinned_source.entry.insert("source".into(),json!(url));
+            (fetcher.fetch(&pinned_source,3,sink)?,Some(sha))
+        };
+        ensure!(raw.len()>=10,"Empty source");
+        let mut input=Input::record(s,&raw,stage.path())?;
+        input.output_paths=output_paths(entry);
+        if let Some(mut sha)=sha{
+            if let Some(p)=prior{
+                if p["source_sha256"]==input.source_sha256 && p["source_size_bytes"]==input.source_size_bytes && p["source_url"]==s.url(){
+                    if let Some(previous)=p["source_commit_sha"].as_str(){sha=previous.to_owned();}
+                }
+            }
+            let (url,page)=pinned(s,&sha)?;
+            input.source_commit_sha=Some(sha);input.pinned_source_url=Some(url);input.source_commit_url=Some(page);
+        }
+        inputs.push(input);
+    }
+    let mut prepared=build::Prepared{stage,inputs};
+    let sources:Vec<_>=registry.iter().map(|e|e.source.clone()).collect();
+    let mut custom=BTreeMap::new();
+    for category in CATEGORIES{
+        let path=format!("rules/{category}/custom.txt");
+        custom.insert(path.clone(),fs::read(checked(root,&path)?)?);
+    }
+    let manifest=build::compile(&mut prepared,&sources,&custom,root,workspace.path(),&ExternalConverter{executable:compiler},sink)?;
+    let dir=prepared.stage.path();
+    let mut inputs=Vec::new();
+    let mut hashes=BTreeMap::new();
+    for i in &manifest.inputs{
+        let mut v=serde_json::to_value(i)?;
+        // Keep existing public schema: source_type is only present for live feeds.
+        if i.source_type!="live"{v.as_object_mut().unwrap().remove("source_type");}
+        hashes.insert(i.name.clone(),i.source_sha256.clone());
+        inputs.push(v);
+    }
+    let mut outputs:Vec<Value>=manifest.outputs.iter().map(serde_json::to_value).collect::<std::result::Result<_,_>>()?;
+    for entry in registry.iter().filter(|e|e.target.is_some()){
+        let input=inputs.iter().find(|v|v["name"]==entry.source.name()).context("Missing standalone input")?;
+        outputs.push(compile_standalone(compiler,dir,entry,input,&old,root,offline,sink)?);
+    }
+    outputs.sort_by(|a,b|a["path"].as_str().cmp(&b["path"].as_str()));
+    let candidate=json!({"schema":2,"inputs":inputs,"outputs":outputs});
+    provenance::write_json(&dir.join(HASHES),&hashes)?;
+    provenance::write_json(&dir.join(MANIFEST),&candidate)?;
+    validate_manifest(dir,&registry,&candidate,true)?;
+    if offline{
+        for v in candidate["outputs"].as_array().unwrap(){
+            let prior=old["outputs"].as_array().unwrap().iter().find(|p|p["path"]==v["path"]).context("Missing prior output")?;
+            ensure!(prior["sha256"]==v["sha256"],"Offline parity mismatch for {} (compiler {})",v["path"],provenance::file_digest(compiler)?);
+            sink.emit(&format!("PARITY OK {}",v["path"]))?;
+        }
+        return Ok(())
+    }
+    // All candidate bytes were verified first. The Action commits only on
+    // complete success, so a failed copy cannot publish a partial Git tree.
+    for rel in candidate["inputs"].as_array().unwrap().iter().map(|v|v["source_snapshot_path"].as_str().unwrap())
+        .chain(candidate["outputs"].as_array().unwrap().iter().map(|v|v["path"].as_str().unwrap()))
+        .chain([HASHES,MANIFEST]){
+        let from=checked(dir,rel)?;
+        let to=checked(root,rel)?;
+        if to.is_file() && provenance::file_digest(&from)?==provenance::file_digest(&to)?{continue;}
+        source::atomic_write(&to,&fs::read(from)?)?;
+    }
+    verify(root,true)?;
+    for name in ["mrs-overlap.md","mrs-skipped.md"]{
+        if let Err(e)=fs::copy(dir.join(name),std::env::temp_dir().join(name)){sink.emit(&format!("WARNING: report copy: {e}"))?;}
+    }
+    Ok(())
+}
+#[cfg(test)]
+mod tests{
+    use super::*;
+    #[test]fn public_pinning()->Result<()>{
+        let s=Source{entry:json!({"name":"ads-test","source":"https://raw.githubusercontent.com/a/b/main/file.txt","format":"text"}).as_object().unwrap().clone()};
+        let sha="a".repeat(40);
+        assert_eq!(pinned(&s,&sha)?.0,format!("https://raw.githubusercontent.com/a/b/{sha}/file.txt"));
+        assert!(pinned(&s,"main").is_err());
+        assert!(raw_parts("https://raw.githubusercontent.com/a/b/main/../x").is_err());
+        Ok(())
+    }
+}
