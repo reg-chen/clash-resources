@@ -5,11 +5,21 @@ let state,task=null,busy=false,activeProvider="pia";const sessionCredentials={};
 const log=(scope,message)=>{
   const node=$("log");node.append(document.createTextNode("["+scope+"] "+message+"\n"));
   if(node.textContent.length>300000)node.textContent=node.textContent.slice(-240000);
-  node.scrollTop=node.scrollHeight;
+  if(!$("log-panel").hidden)node.scrollTop=node.scrollHeight;
 };
+function setLogVisible(visible){
+  $("log-panel").hidden=!visible;
+  const toggle=$("log-toggle");
+  toggle.setAttribute("aria-expanded",String(visible));
+  toggle.classList.toggle("selected",visible);
+  if(visible){
+    const node=$("log");node.scrollTop=node.scrollHeight;
+  }
+}
+$("log-toggle").onclick=()=>setLogVisible($("log-panel").hidden);
 function setBusy(value){
   busy=value;
-  document.querySelectorAll("main button,nav button,main input,main select,main textarea,header button,dialog#schedule-dialog button,dialog#schedule-dialog input,dialog#schedule-dialog select,dialog#controller-dialog button,dialog#controller-dialog input,dialog#source-dialog button,dialog#source-dialog input,dialog#source-dialog select,dialog#settings-dialog button,dialog#settings-dialog input").forEach(el=>el.disabled=value);
+  document.querySelectorAll("main button,nav button,main input,main select,main textarea,header button:not(#log-toggle),dialog#schedule-dialog button,dialog#schedule-dialog input,dialog#schedule-dialog select,dialog#controller-dialog button,dialog#controller-dialog input,dialog#source-dialog button,dialog#source-dialog input,dialog#source-dialog select,dialog#settings-dialog button,dialog#settings-dialog input").forEach(el=>el.disabled=value);
   $("app-status").textContent=value?"執行中":"就緒";if(!value&&state){refreshProvider();if(typeof refreshSystemControls==="function")refreshSystemControls()}
 }
 async function work(fn){
@@ -102,7 +112,6 @@ document.querySelectorAll("[data-schedule]").forEach(b=>b.onclick=()=>openSchedu
 function selectPage(tab){
   document.querySelectorAll("[data-tab]").forEach(x=>x.classList.toggle("selected",x.dataset.tab===tab));
   document.querySelectorAll(".page").forEach(x=>x.hidden=x.id!==tab);
-  document.querySelector(".log-panel").hidden=tab==="licenses";
   if(tab==="licenses"&&!$("license-text").dataset.loaded){invoke("license_notices").then(value=>{$("license-text").textContent=value;$("license-text").dataset.loaded="true"}).catch(e=>{$("license-text").textContent=String(e)})}
 }
 document.querySelectorAll("[data-tab]").forEach(b=>b.onclick=()=>{

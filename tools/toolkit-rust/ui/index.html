@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="zh-Hant"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>VPN Network Toolkit</title><link rel="stylesheet" href="style.css"><script src="app.js" defer></script><script src="system.js" defer></script><script src="settings.js" defer></script></head>
 <body>
-<header><strong>VPN Network Toolkit</strong><div class="actions"><button id="settings-open">設定匯入／匯出</button><button id="controller-open">Controller 通知設定</button><span id="app-status" role="status">載入中</span></div></header>
+<header><strong>VPN Network Toolkit</strong><div class="actions"><button id="settings-open">設定匯入／匯出</button><button id="controller-open">Controller 通知設定</button><button id="log-toggle" type="button" aria-controls="log-panel" aria-expanded="false">Log</button><span id="app-status" role="status">載入中</span></div></header>
 <nav aria-label="功能"><button data-tab="warp" class="selected">VPN Provider</button><button data-tab="doh">DNS / TLS</button><button data-tab="uwp">Windows 防火牆</button><button data-tab="mrs">MRS 規則</button><button data-tab="licenses">授權聲明</button></nav>
 <main>
 <section id="warp" class="page">
@@ -52,7 +52,7 @@
 <div id="uwp-rows" aria-label="UWP Loopback 豁免清單"></div>
 </section>
 <section id="licenses" class="page" hidden><h2>第三方授權聲明</h2><p class="muted">本次 Windows 建置的第三方套件及授權原文。</p><pre id="license-text" tabindex="0">選擇此頁時載入</pre></section>
-<section class="log-panel"><div class="toolbar"><h3>Log</h3><button id="clear-log">清除</button></div><pre id="log" role="log" aria-live="polite"></pre></section>
+<aside id="log-panel" class="log-panel" aria-label="Log" hidden><div class="toolbar"><h3>Log</h3><button id="clear-log" type="button">清除</button></div><pre id="log" role="log" aria-live="polite" tabindex="0"></pre></aside>
 </main>
 <dialog id="schedule-dialog">
 <form id="schedule-form">
