@@ -1,9 +1,5 @@
-# Application icon
+# Application icon — Sea Glass Shield
 
-Microsoft Fluent UI System Icons — Shield Globe 24 Filled.
+Original Toolkit artwork, reconstructed as SVG paths from an AI-generated concept selected by the maintainer on 2026-12-11. The SVG contains no embedded raster image or imported third-party icon paths. The seven 32-bit Windows ICO sizes are generated from this vector source during the build.
 
-- Source: [original SVG](https://github.com/microsoft/fluentui-system-icons/blob/e4d15eae757a9b04c9b22186c0b1806f7a7134cc/assets/Shield%20Globe/SVG/ic_fluent_shield_globe_24_filled.svg)
-- Copyright (c) 2020 Microsoft Corporation.
-- [MIT license](LICENSE).
-- Derived artwork: the original path is retained; its fill is changed to a blue/green gradient. The seven 32-bit ICO sizes are generated at build time, not committed.
-- No endorsement or affiliation is implied.
+The former Microsoft Fluent UI System Icons derivative is no longer used in this icon. Historical versions retain their original license and attribution: [previous icon and notices](https://github.com/reg-chen/clash-resources/tree/6fe3f75282bad78f79740c59abb5df4a6d1205e2/tools/toolkit-rust/icons). The separate Fluent Emoji collection is unaffected.

@@ -40,10 +40,8 @@ if ($Headless) {
 [void]$notice.AppendLine('')
 [void]$notice.AppendLine(('='*70))
 if (!$Headless) {
-[void]$notice.AppendLine('Microsoft Fluent UI System Icons — Shield Globe 24 Filled (MIT; gradient adaptation)')
-[void]$notice.AppendLine('Source: https://github.com/microsoft/fluentui-system-icons/blob/e4d15eae757a9b04c9b22186c0b1806f7a7134cc/assets/Shield%20Globe/SVG/ic_fluent_shield_globe_24_filled.svg')
-[void]$notice.AppendLine('Original filled path recolored with a blue/green gradient; rasterized into seven ICO sizes.')
-[void]$notice.AppendLine([IO.File]::ReadAllText((Join-Path $PSScriptRoot '../icons/LICENSE')))
+    [void]$notice.AppendLine('Application icon: Sea Glass Shield — original Toolkit vector artwork, based on an AI-generated concept.')
+    [void]$notice.AppendLine('Source and provenance: https://github.com/reg-chen/clash-resources/blob/main/tools/toolkit-rust/icons/ATTRIBUTION.md')
 }
 $reviewed = @(Get-Content -LiteralPath (Join-Path $PSScriptRoot '../licenses/reviewed.json') -Raw | ConvertFrom-Json)
 $missing=[System.Collections.Generic.List[string]]::new()

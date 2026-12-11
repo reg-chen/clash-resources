@@ -1,4 +1,4 @@
-# Generate the Windows resource from the vendored original SVG.
+# Generate the Windows resource from the original Toolkit SVG.
 # Uses ImageMagick already present on the hosted Windows runner; no downloads.
 $ErrorActionPreference='Stop'
 $icons=Join-Path $PSScriptRoot '../icons'
