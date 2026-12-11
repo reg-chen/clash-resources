@@ -24,17 +24,46 @@ mod win{
     use crate::windows::powershell;
     use super::super::{Identity,valid_sid};
     use serde_json::Value;
-    use std::{collections::BTreeMap,ffi::c_void,io,ptr::{null,null_mut},time::Duration};
+    use std::{collections::BTreeMap,ffi::c_void,io,ptr::null_mut,time::Duration};
     type Handle=*mut c_void;
     #[repr(C)]struct SidAttr{sid:*mut c_void,attributes:u32}
     #[repr(C)]struct SidCollection{count:u32,entries:*mut SidAttr}
     #[repr(C)]struct BinaryCollection{count:u32,entries:*mut *mut u16}
     #[repr(C)]struct Container{sid:*mut c_void,user_sid:*mut c_void,name:*const u16,display_name:*const u16,description:*const u16,capabilities:SidCollection,binaries:BinaryCollection,working_directory:*const u16,package_full_name:*const u16}
-    #[link(name="firewallapi")]
+    // FirewallAPI exposes these functions through DLL exports rather than
+    // a required SDK import library. Restrict loading to the system directory.
+    type GetConfig=unsafe extern "system" fn(*mut u32,*mut *mut SidAttr)->u32;
+    type EnumContainers=unsafe extern "system" fn(u32,*mut u32,*mut *mut Container)->u32;
+    type FreeContainers=unsafe extern "system" fn(*mut Container)->u32;
+    #[link(name="kernel32")]
     extern "system"{
-        fn NetworkIsolationGetAppContainerConfig(count:*mut u32,entries:*mut *mut SidAttr)->u32;
-        fn NetworkIsolationEnumAppContainers(flags:u32,count:*mut u32,entries:*mut *mut Container)->u32;
-        fn NetworkIsolationFreeAppContainers(entries:*mut Container)->u32;
+        fn LoadLibraryExW(name:*const u16,file:Handle,flags:u32)->Handle;
+        fn GetProcAddress(module:Handle,name:*const u8)->Option<unsafe extern "system" fn()->isize>;
+        fn FreeLibrary(module:Handle)->i32;
+    }
+    struct Module(Handle);
+    impl Drop for Module{fn drop(&mut self){unsafe{FreeLibrary(self.0);}}}
+    struct FirewallApi{
+        _module:Module,
+        get_config:GetConfig,
+        enumerate:EnumContainers,
+        free:FreeContainers,
+    }
+    impl FirewallApi{
+        fn load()->Result<Self>{
+            const LOAD_LIBRARY_SEARCH_SYSTEM32:u32=0x00000800;
+            let name:Vec<u16>="FirewallAPI.dll".encode_utf16().chain(Some(0)).collect();
+            let handle=unsafe{LoadLibraryExW(name.as_ptr(),null_mut(),LOAD_LIBRARY_SEARCH_SYSTEM32)};
+            if handle.is_null(){return Err(io::Error::last_os_error()).context("Unable to load system FirewallAPI.dll");}
+            let module=Module(handle);
+            let symbol=|name:&[u8]|->Result<unsafe extern "system" fn()->isize>{
+                unsafe{GetProcAddress(module.0,name.as_ptr())}.ok_or_else(||io::Error::last_os_error().into())
+            };
+            let get_config=unsafe{std::mem::transmute::<_,GetConfig>(symbol(b"NetworkIsolationGetAppContainerConfig\0")?)};
+            let enumerate=unsafe{std::mem::transmute::<_,EnumContainers>(symbol(b"NetworkIsolationEnumAppContainers\0")?)};
+            let free=unsafe{std::mem::transmute::<_,FreeContainers>(symbol(b"NetworkIsolationFreeAppContainers\0")?)};
+            Ok(Self{_module:module,get_config,enumerate,free})
+        }
     }
     #[link(name="advapi32")]
     extern "system"{
@@ -81,8 +110,9 @@ mod win{
         }
     }}}
     pub fn enabled()->Result<BTreeSet<String>>{
+        let api=FirewallApi::load()?;
         let mut config=Config{count:0,entries:null_mut()};
-        unsafe{status(NetworkIsolationGetAppContainerConfig(&mut config.count,&mut config.entries))?;}
+        unsafe{status((api.get_config)(&mut config.count,&mut config.entries))?;}
         ensure!(config.count<=10_000,"Loopback exemption count too large");
         ensure!(config.count==0||!config.entries.is_null(),"Invalid Loopback allocation");
         let mut result=BTreeSet::new();
@@ -93,8 +123,8 @@ mod win{
         }
         Ok(result)
     }
-    struct Containers(*mut Container);
-    impl Drop for Containers{fn drop(&mut self){if !self.0.is_null(){unsafe{NetworkIsolationFreeAppContainers(self.0);}}}}
+    struct Containers<'a>(*mut Container,&'a FirewallApi);
+    impl Drop for Containers<'_>{fn drop(&mut self){if !self.0.is_null(){unsafe{(self.1.free)(self.0);}}}}
     pub fn installed()->Result<Vec<Installed>>{
         let raw=powershell::run(r#"$ErrorActionPreference='Stop'
 ConvertTo-Json -InputObject @(Get-AppxPackage -ErrorAction Stop | Select-Object PackageFullName,PackageFamilyName) -Compress"#,&[],Duration::from_secs(60))?;
@@ -106,8 +136,9 @@ ConvertTo-Json -InputObject @(Get-AppxPackage -ErrorAction Stop | Select-Object 
                 if let Some(name)=p["PackageFullName"].as_str(){full.insert(name.to_ascii_lowercase(),family.to_owned());}
             }
         }
-        let mut count=0;let mut entries=Containers(null_mut());
-        unsafe{status(NetworkIsolationEnumAppContainers(0,&mut count,&mut entries.0))?;}
+        let api=FirewallApi::load()?;
+        let mut count=0;let mut entries=Containers(null_mut(),&api);
+        unsafe{status((api.enumerate)(0,&mut count,&mut entries.0))?;}
         ensure!(count<=100_000&&(count==0||!entries.0.is_null()),"Invalid AppContainer allocation");
         let mut result=Vec::new();
         for i in 0..count as usize{
@@ -151,6 +182,14 @@ ConvertTo-Json -InputObject @(Get-AppxPackage -ErrorAction Stop | Select-Object 
         powershell::run(r#"$ErrorActionPreference='Stop'
 & (Join-Path $env:SystemRoot 'System32\CheckNetIsolation.exe') LoopbackExempt -a ('-p='+$env:TOOLKIT_UWP_SID)
 exit $LASTEXITCODE"#,&vars,Duration::from_secs(30))?;
+        Ok(())
+    }
+    #[cfg(test)]
+    #[test]
+    fn firewall_api_exports_available()->Result<()>{
+        // Read-only: confirm all required symbols exist without changing
+        // exemptions or requiring the runner's interactive user context.
+        let _api=FirewallApi::load()?;
         Ok(())
     }
     #[cfg(test)]
