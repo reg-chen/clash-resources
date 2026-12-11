@@ -23,7 +23,28 @@ struct Args{
     #[arg(long,conflicts_with="mrs")]
     log_file:Option<PathBuf>,
 }
+fn elevated_dispatch()->Option<i32>{
+    use vpn_network_toolkit_core::windows::{safe_paths,uwp};
+    use std::path::Path;
+    let args:Vec<_>=std::env::args_os().skip(1).collect();
+    let mode=args.first()?.to_str()?;
+    let path=|i:usize|args.get(i).map(Path::new);
+    let code=match mode{
+        "--safe-paths-append"=>{
+            if args.len()!=2{2}else{match args[1].to_str(){Some(v)=>if safe_paths::append_machine(v).is_ok(){0}else{1},None=>2}}
+        },
+        "--uwp-loopback-apply"=>{
+            if args.len()!=4||args[2]!="--report"{2}else{uwp::elevated_apply(path(1).unwrap(),path(3).unwrap())}
+        },
+        "--uwp-loopback-backup"=>{
+            if args.len()!=6||args[2]!="--report"||args[4]!="--output"{2}else{uwp::elevated_backup(path(1).unwrap(),path(3).unwrap(),path(5).unwrap())}
+        },
+        _=>return None
+    };
+    Some(code)
+}
 fn main()->std::process::ExitCode{
+    if let Some(code)=elevated_dispatch(){return std::process::ExitCode::from(code as u8);}
     let args=Args::parse();
     let code=if args.mrs{mrs::local::run_cli(args.out_dir.as_deref())}else{
         let root=args.out_dir.unwrap_or_else(||PathBuf::from(r"P:\Clash"));
