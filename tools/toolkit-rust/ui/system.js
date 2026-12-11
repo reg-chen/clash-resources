@@ -7,7 +7,7 @@ function refreshSystemControls(){
   }
   for(const input of $("uwp-rows").querySelectorAll("input"))input.disabled=busy||input.dataset.available!=="true";
   updateUwpCount();
-  $("uwp-preview-cache").disabled=busy||!uwpCache;
+  for(const id of ["uwp-compare-cache","uwp-restore-cache"])$(id).disabled=busy||!uwpCache;
 }
 async function updateDohPreview(){
   const sequence=++previewSequence,host=$("doh-host").value;
@@ -114,7 +114,8 @@ $("uwp-preview").onclick=()=>work(async()=>{
   const path=await invoke("pick_path",{kind:"json-open",initial:""});
   if(path)await openUwpPreview(path);
 });
-$("uwp-preview-cache").onclick=()=>work(()=>openUwpPreview(null));
+$("uwp-compare-cache").onclick=()=>work(()=>openUwpPreview(null,"compare"));
+$("uwp-restore-cache").onclick=()=>work(()=>openUwpPreview(null,"restore"));
 $("uwp-all").onclick=()=>{$("uwp-rows").querySelectorAll("input").forEach(x=>x.checked=x.dataset.available==="true");updateUwpCount()};
 $("uwp-none").onclick=()=>{$("uwp-rows").querySelectorAll("input").forEach(x=>x.checked=false);updateUwpCount()};
 $("uwp-close").onclick=()=>$("uwp-dialog").close();

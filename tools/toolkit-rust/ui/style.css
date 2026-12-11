@@ -39,3 +39,5 @@ dialog{max-height:calc(100vh - 32px);overflow:auto}
 #mrs>.toolbar{flex-wrap:wrap}
 #source-dialog,#settings-dialog{width:min(650px,92vw)}
 
+
+#uwp>.actions{flex-wrap:wrap}
