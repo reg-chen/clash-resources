@@ -7,6 +7,10 @@ pub fn enabled()->Result<BTreeSet<String>>{anyhow::bail!("UWP Loopback 僅支援
 #[cfg(not(windows))]
 pub fn installed()->Result<Vec<Installed>>{anyhow::bail!("UWP Loopback 僅支援 Windows")}
 #[cfg(not(windows))]
+pub fn inventory()->Result<(Vec<Installed>,Vec<Installed>,Option<String>)>{anyhow::bail!("UWP Loopback 僅支援 Windows")}
+#[cfg(not(windows))]
+pub fn remove(_: &str)->Result<()>{anyhow::bail!("UWP Loopback 僅支援 Windows")}
+#[cfg(not(windows))]
 pub fn add(_: &str)->Result<()>{anyhow::bail!("UWP Loopback 僅支援 Windows")}
 #[cfg(not(windows))]
 pub fn user_context()->Result<(String,bool)>{anyhow::bail!("UWP Loopback 僅支援 Windows")}
@@ -68,6 +72,7 @@ mod win{
     #[link(name="advapi32")]
     extern "system"{
         fn ConvertSidToStringSidW(sid:*mut c_void,text:*mut *mut u16)->i32;
+        fn FreeSid(sid:*mut c_void)->*mut c_void;
         fn OpenProcessToken(process:Handle,access:u32,token:*mut Handle)->i32;
         fn GetTokenInformation(token:Handle,class:u32,buffer:*mut c_void,size:u32,required:*mut u32)->i32;
     }
@@ -80,6 +85,10 @@ mod win{
         fn OpenProcess(access:u32,inherit:i32,pid:u32)->Handle;
         fn CloseHandle(handle:Handle)->i32;
     }
+    #[link(name="userenv")]
+    extern "system"{fn DeriveAppContainerSidFromAppContainerName(name:*const u16,sid:*mut *mut c_void)->i32;}
+    #[link(name="shlwapi")]
+    extern "system"{fn SHLoadIndirectString(source:*const u16,out:*mut u16,size:u32,reserved:*mut c_void)->i32;}
     #[link(name="shell32")]
     extern "system"{fn IsUserAnAdmin()->i32;}
     #[link(name="user32")]
@@ -125,33 +134,119 @@ mod win{
     }
     struct Containers<'a>(*mut Container,&'a FirewallApi);
     impl Drop for Containers<'_>{fn drop(&mut self){if !self.0.is_null(){unsafe{(self.1.free)(self.0);}}}}
-    pub fn installed()->Result<Vec<Installed>>{
+    fn derive_sid(family:&str)->Option<String>{
+        if family.is_empty()||family.len()>2048||family.contains('\0'){return None;}
+        let name:Vec<u16>=family.encode_utf16().chain(Some(0)).collect();
+        let mut sid=null_mut();
+        let hr=unsafe{DeriveAppContainerSidFromAppContainerName(name.as_ptr(),&mut sid)};
+        if hr<0||sid.is_null(){return None;}
+        let value=sid_string(sid).ok();
+        unsafe{FreeSid(sid);}
+        value.filter(|s|valid_sid(s))
+    }
+    // Never pass imported or registry-supplied paths to the resource loader.
+    // Only package-qualified PRI references from the native enumeration, with
+    // an installed package full name, are eligible in the unelevated process.
+    fn package_resource(text:&str,package:&str)->bool{
+        if package.is_empty()||text.len()>2048||text.chars().any(char::is_control){return false;}
+        let Some((owner,resource))=text.strip_prefix("@{").and_then(|s|s.strip_suffix('}')).and_then(|s|s.split_once('?')) else{return false;};
+        owner.eq_ignore_ascii_case(package)&&resource.trim_start().starts_with("ms-resource://")
+            &&!resource.contains(['\\','?','{','}'])
+    }
+    fn plain_name(text:&str)->String{
+        if text.len()>8192||text.chars().count()>2048||text.chars().any(char::is_control)||text.starts_with('@')||text.starts_with("ms-resource:"){String::new()}else{text.to_owned()}
+    }
+    fn display_name(text:&str,verified_package:&str,resolve:bool)->String{
+        if resolve&&package_resource(text,verified_package){
+            let source:Vec<u16>=text.encode_utf16().chain(Some(0)).collect();
+            let mut output=[0u16;2049];
+            let hr=unsafe{SHLoadIndirectString(source.as_ptr(),output.as_mut_ptr(),output.len() as u32,null_mut())};
+            if hr>=0{
+                if let Some(end)=output.iter().position(|c|*c==0){
+                    return plain_name(&String::from_utf16_lossy(&output[..end]));
+                }
+            }
+        }
+        plain_name(text)
+    }
+    pub fn installed()->Result<Vec<Installed>>{Ok(collect(false)?.0)}
+    pub fn inventory()->Result<(Vec<Installed>,Vec<Installed>,Option<String>)>{collect(true)}
+    fn collect(include_labels:bool)->Result<(Vec<Installed>,Vec<Installed>,Option<String>)>{
         let raw=powershell::run(r#"$ErrorActionPreference='Stop'
 ConvertTo-Json -InputObject @(Get-AppxPackage -ErrorAction Stop | Select-Object PackageFullName,PackageFamilyName) -Compress"#,&[],Duration::from_secs(60))?;
         let packages:Vec<Value>=serde_json::from_str(&raw)?;
-        let mut full=BTreeMap::new();let mut families=BTreeSet::new();
+        let mut full=BTreeMap::new();let mut families=BTreeMap::new();
         for p in packages{
             if let Some(family)=p["PackageFamilyName"].as_str().filter(|s|!s.is_empty()){
-                families.insert(family.to_ascii_lowercase());
+                families.insert(family.to_ascii_lowercase(),family.to_owned());
                 if let Some(name)=p["PackageFullName"].as_str(){full.insert(name.to_ascii_lowercase(),family.to_owned());}
+            }
+        }
+        let mut derived:BTreeMap<String,Option<String>>=BTreeMap::new();
+        for family in families.values(){
+            if let Some(sid)=derive_sid(family){
+                derived.entry(sid).and_modify(|old|*old=None).or_insert_with(||Some(family.clone()));
             }
         }
         let api=FirewallApi::load()?;
         let mut count=0;let mut entries=Containers(null_mut(),&api);
         unsafe{status((api.enumerate)(0,&mut count,&mut entries.0))?;}
         ensure!(count<=100_000&&(count==0||!entries.0.is_null()),"Invalid AppContainer allocation");
-        let mut result=Vec::new();
+        let resolve=!elevated()?;
+        let mut result=Vec::new();let mut labels:BTreeMap<String,Identity>=BTreeMap::new();
         for i in 0..count as usize{
             let e=unsafe{&*entries.0.add(i)};
             if e.sid.is_null(){continue;}
+            let sid=sid_string(e.sid)?;ensure!(valid_sid(&sid),"Invalid AppContainer SID");
             let (name,package,display)=unsafe{(wide(e.name),wide(e.package_full_name),wide(e.display_name))};
-            let family=full.get(&package.to_ascii_lowercase()).cloned().or_else(||families.contains(&name.to_ascii_lowercase()).then(||name.clone()));
-            if let Some(family)=family{
-                let sid=sid_string(e.sid)?;ensure!(valid_sid(&sid),"Invalid AppContainer SID");
-                result.push(Installed{sid,identity:Identity{package_family_name:family,app_container_name:name,display_name:display,package_full_name:package}});
+            let exact=full.get(&package.to_ascii_lowercase());
+            let family=exact.cloned().or_else(||families.get(&name.to_ascii_lowercase()).cloned())
+                .or_else(||derived.get(&sid).and_then(|f|f.as_ref()).filter(|f|name.is_empty()||name.eq_ignore_ascii_case(f)).cloned());
+            let display=display_name(&display,if exact.is_some(){&package}else{""},resolve);
+            let identity=Identity{package_family_name:family.clone().unwrap_or_default(),
+                app_container_name:if name.is_empty(){family.clone().unwrap_or_default()}else{name},
+                display_name:display,package_full_name:package};
+            if family.is_some(){result.push(Installed{sid:sid.clone(),identity:identity.clone()});}
+            if include_labels{labels.insert(sid,identity);}
+        }
+        let mut warning=None;
+        if include_labels{
+            // A derived package SID or a registry mapping alone is useful for
+            // display but cannot establish the native+installed restore identity.
+            for (sid,family) in derived{
+                if let Some(family)=family{
+                    let id=labels.entry(sid).or_default();
+                    if id.package_family_name.is_empty(){id.package_family_name=family.clone();}
+                    if id.app_container_name.is_empty(){id.app_container_name=family;}
+                }
+            }
+            let registry=(||->Result<Vec<Value>>{
+                let raw=powershell::run(r#"$ErrorActionPreference='Stop'
+$root='HKCU:\Software\Classes\Local Settings\Software\Microsoft\Windows\CurrentVersion\AppContainer\Mappings'
+$rows=@()
+if (Test-Path -LiteralPath $root) {
+  $rows=@(Get-ChildItem -LiteralPath $root -ErrorAction Stop | ForEach-Object {
+    if ($_.PSChildName -match '^S-1-15-(2|7)-[0-9-]+$') {
+      $moniker=$_.GetValue('Moniker',$null,[Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames)
+      $display=$_.GetValue('DisplayName',$null,[Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames)
+      [PSCustomObject]@{SID=$_.PSChildName;Moniker=if($moniker -is [string] -and $moniker.Length -le 2048){$moniker}else{''};DisplayName=if($display -is [string] -and $display.Length -le 2048){$display}else{''}}
+    }
+  })
+}
+ConvertTo-Json -InputObject $rows -Compress"#,&[],Duration::from_secs(30))?;
+                Ok(serde_json::from_str(&raw)?)
+            })();
+            match registry{
+                Ok(rows)=>for row in rows{
+                    let Some(sid)=row["SID"].as_str().filter(|s|valid_sid(s)) else{continue;};
+                    let id=labels.entry(sid.to_ascii_uppercase()).or_default();
+                    if id.app_container_name.is_empty(){id.app_container_name=plain_name(row["Moniker"].as_str().unwrap_or_default());}
+                    if id.display_name.is_empty(){id.display_name=plain_name(row["DisplayName"].as_str().unwrap_or_default());}
+                },
+                Err(e)=>warning=Some(format!("AppContainer Registry 身分補充失敗：{e}"))
             }
         }
-        Ok(result)
+        Ok((result,labels.into_iter().map(|(sid,identity)|Installed{sid,identity}).collect(),warning))
     }
     fn context(process:Handle)->Result<(String,u32)>{
         let mut token=null_mut();unsafe{win(OpenProcessToken(process,8,&mut token))?;}let token=Owned(token);
@@ -183,6 +278,24 @@ ConvertTo-Json -InputObject @(Get-AppxPackage -ErrorAction Stop | Select-Object 
 & (Join-Path $env:SystemRoot 'System32\CheckNetIsolation.exe') LoopbackExempt -a ('-p='+$env:TOOLKIT_UWP_SID)
 exit $LASTEXITCODE"#,&vars,Duration::from_secs(30))?;
         Ok(())
+    }
+    pub fn remove(sid:&str)->Result<()>{
+        ensure!(valid_sid(sid),"Invalid AppContainer SID");
+        let vars=[("TOOLKIT_UWP_SID".into(),sid.into())];
+        powershell::run(r#"$ErrorActionPreference='Stop'
+& (Join-Path $env:SystemRoot 'System32\CheckNetIsolation.exe') LoopbackExempt -d ('-p='+$env:TOOLKIT_UWP_SID)
+exit $LASTEXITCODE"#,&vars,Duration::from_secs(30))?;
+        Ok(())
+    }
+    #[cfg(test)]
+    #[test]
+    fn indirect_resources_are_package_scoped(){
+        let package="Example_1.0.0.0_x64__publisher";
+        assert!(package_resource("@{Example_1.0.0.0_x64__publisher? ms-resource://Example/Name}",package));
+        assert!(!package_resource("@{Other? ms-resource://Example/Name}",package));
+        assert!(!package_resource(r"@\\server\share\evil.dll,-1",package));
+        assert!(!package_resource(r"@{Example_1.0.0.0_x64__publisher? ms-resource://Example/\Name}",package));
+        assert_eq!(plain_name("@evil.dll,-1"),"");
     }
     #[cfg(test)]
     #[test]

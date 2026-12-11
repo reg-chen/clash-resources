@@ -41,3 +41,5 @@ dialog{max-height:calc(100vh - 32px);overflow:auto}
 
 
 #uwp>.actions{flex-wrap:wrap}
+
+#uwp-rows .uwp-compare-row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:8px;border-bottom:1px solid #303947;overflow-wrap:anywhere}#uwp-rows .uwp-compare-row:last-child{border-bottom:0}#uwp-rows .uwp-compare-row span{min-width:0}#uwp-rows .uwp-compare-row button{flex-shrink:0}

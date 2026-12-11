@@ -52,3 +52,16 @@ pub(super) async fn uwp_preview(path:Option<PathBuf>)->Reply<Vec<uwp::Preview>>{
 pub(super) async fn uwp_restore(path:Option<PathBuf>,selected:Vec<String>)->Reply<uwp::ApplyResult>{
     blocking(move||match path{Some(path)=>uwp::restore_selected(&path,&selected),None=>uwp::restore_cached(&selected)}).await
 }
+
+#[tauri::command]
+pub(super) async fn uwp_compare()->Reply<uwp::Comparison>{
+    blocking(uwp::compare_cached).await
+}
+#[tauri::command]
+pub(super) async fn uwp_remove_cache(key:String)->Reply<uwp::CacheStatus>{
+    blocking(move||uwp::remove_cached(&key)).await
+}
+#[tauri::command]
+pub(super) async fn uwp_remove_current(sid:String)->Reply<()>{
+    blocking(move||uwp::remove_current(&sid)).await
+}

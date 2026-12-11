@@ -208,6 +208,83 @@ fn preview_rows(rows:Vec<Identity>)->Result<Vec<Preview>>{
         Preview{identity,key:if key.is_empty(){format!("unresolved:{i}")}else{key},target_sid,status:status.into()}
     }).collect())
 }
+#[derive(Serialize)]
+#[serde(rename_all="PascalCase")]
+pub struct Comparison{pub rows:Vec<Preview>,pub warning:Option<String>}
+fn compare_rows(saved:Vec<Identity>,active:&BTreeSet<String>,installed:&[Installed],labels:&[Installed])->Vec<Preview>{
+    let mut matched=BTreeSet::new();
+    let mut rows=Vec::new();
+    for id in saved{
+        let key=id.key();
+        let found=local_match(&id,installed).filter(|r|active.contains(&r.sid));
+        let (identity,target_sid,status)=if let Some(r)=found{
+            matched.insert(r.sid.clone());
+            let mut identity=r.identity.clone();
+            if identity.display_name.is_empty(){identity.display_name=id.display_name.clone();}
+            (identity,r.sid.clone(),"same")
+        }else{(id,String::new(),"cache")};
+        rows.push(Preview{identity,key,target_sid,status:status.into()});
+    }
+    for sid in active.difference(&matched){
+        let identity=installed.iter().find(|r|&r.sid==sid).or_else(||labels.iter().find(|r|&r.sid==sid))
+            .map(|r|r.identity.clone()).unwrap_or_default();
+        rows.push(Preview{identity,key:String::new(),target_sid:sid.clone(),status:"current".into()});
+    }
+    rows
+}
+pub fn compare_cached()->Result<Comparison>{
+    check_login()?;
+    let saved=cached()?.as_ref().map(backup_rows).transpose()?.unwrap_or_default();
+    let active=native::enabled()?;
+    let (installed,labels,warning)=native::inventory()?;
+    Ok(Comparison{rows:compare_rows(saved,&active,&installed,&labels),warning})
+}
+fn without_cached_entry(snapshot:&Value,key:&str)->Result<Value>{
+    ensure!(!key.is_empty(),"無效的暫存身分");
+    let mut rows=backup_rows(snapshot)?;
+    let before=rows.len();rows.retain(|row|row.key()!=key);
+    ensure!(rows.len()+1==before,"暫存項目已變更，請重新比對");
+    let mut updated=snapshot.clone();updated["Exemptions"]=serde_json::to_value(rows)?;
+    canonical_snapshot(&updated)
+}
+pub fn remove_cached(key:&str)->Result<CacheStatus>{
+    let mut config=settings::load_settings()?;
+    let snapshot=cached_from(&config)?.context("尚未暫存 UWP Loopback 備份")?;
+    let updated=without_cached_entry(&snapshot,key)?;
+    put_cached(&mut config,&updated)?;
+    settings::save_settings(&config)?;
+    snapshot_status(&updated)
+}
+fn remove_live(sid:&str)->Result<()>{
+    ensure!(valid_sid(sid),"無效的 AppContainer SID");
+    let sid=sid.to_ascii_uppercase();
+    if native::enabled()?.contains(&sid){
+        native::remove(&sid)?;
+        ensure!(!native::enabled()?.contains(&sid),"Windows 未移除指定豁免");
+    }
+    Ok(())
+}
+pub fn elevated_remove(request:&Path,report:&Path)->i32{
+    let result=ticket(request).and_then(|data|{
+        ensure!(data["Action"]=="Remove","無效的移除請求");
+        remove_live(data["TargetSID"].as_str().context("缺少移除 SID")?)
+    });
+    let (value,code)=match result{Ok(())=>(json!({"Errors":[]}),0),Err(e)=>(json!({"Errors":[e.to_string()]}),4)};
+    if write_json(report,&value).is_err(){4}else{code}
+}
+pub fn remove_current(sid:&str)->Result<()>{
+    ensure!(valid_sid(sid),"無效的 AppContainer SID");
+    let (user,admin)=check_login()?;
+    ensure!(admin,"目前帳號無法自行提升權限");
+    if native::elevated()?{return remove_live(sid);}
+    let temp=private_temp()?;let request=temp.path().join("remove.json");let report=temp.path().join("report.json");
+    write_json(&request,&json!({"Type":TYPE,"Action":"Remove","RequestingUserSID":user,"TargetSID":sid}))?;
+    let invoked=elevation::run_self(&["--uwp-loopback-remove",elevation::path_arg(&request)?,"--report",elevation::path_arg(&report)?]);
+    if !report.is_file(){invoked?;anyhow::bail!("Loopback 移除未完成");}
+    let response=read_json(&report)?;
+    ensure!(response["Errors"].as_array().is_some_and(Vec::is_empty),"Loopback 移除失敗：{}",response["Errors"]);
+    invoked?;Ok(())
+}
 #[derive(Default,Serialize,Deserialize,Debug)]
 #[serde(rename_all="PascalCase")]
 pub struct ApplyResult{pub total:usize,pub added:usize,pub existing:usize,pub missing_package:usize,pub errors:Vec<String>}
@@ -288,6 +365,26 @@ mod tests{
         assert!(canonical_snapshot(&duplicate).is_err());
         let mut empty=snapshot;empty["Exemptions"]=json!([]);
         assert_eq!(snapshot_status(&canonical_snapshot(&empty)?)?.recognized,0);
+        Ok(())
+    }
+    #[test]
+    fn union_keeps_orphans_and_cache_removal_is_portable()->Result<()>{
+        let a=Identity{app_container_name:"App".into(),package_family_name:"Family".into(),..Default::default()};
+        let b=Identity{app_container_name:"Other".into(),package_family_name:"OtherFamily".into(),..Default::default()};
+        let installed=vec![Installed{sid:"S-1-15-2-1".into(),identity:a.clone()}];
+        let active=BTreeSet::from(["S-1-15-2-1".into(),"S-1-15-2-2".into()]);
+        let labels=vec![Installed{sid:"S-1-15-2-2".into(),identity:Identity{display_name:"Orphan".into(),..Default::default()}}];
+        let rows=compare_rows(vec![a.clone(),b.clone()],&active,&installed,&labels);
+        assert_eq!(rows.iter().map(|r|r.status.as_str()).collect::<Vec<_>>(),vec!["same","cache","current"]);
+        assert_eq!(rows[2].target_sid,"S-1-15-2-2");
+        assert_eq!(rows[2].identity.display_name,"Orphan");
+        let snapshot=json!({"Type":TYPE,"Schema":2,"ExportedAt":"2026-12-11T00:00:00Z","UnresolvedCount":1,"Exemptions":[a,b]});
+        let updated=without_cached_entry(&snapshot,"app")?;
+        assert_eq!(backup_rows(&updated)?.len(),1);
+        assert_eq!(backup_rows(&updated)?[0].key(),"other");
+        assert!(!updated.to_string().contains("S-1-15-"));
+        assert!(without_cached_entry(&updated,"app").is_err());
+        assert_eq!(compare_rows(backup_rows(&updated)?,&active,&installed,&labels).iter().filter(|r|r.status=="current").count(),2);
         Ok(())
     }
     #[test]

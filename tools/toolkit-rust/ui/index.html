@@ -44,9 +44,9 @@
 </div></section>
 <section id="uwp" class="page" hidden>
 <h2>UWP Loopback 豁免</h2><p class="muted">僅備份已勾選的 AppContainer 身分，不是完整 Windows 防火牆規則。還原時重新比對本機 SID，保留既有豁免。</p>
-<div class="actions"><button id="uwp-refresh">重新整理</button><button id="uwp-compare-cache" disabled>比對</button><button id="uwp-restore-cache" disabled>比對後匯入</button><button id="uwp-backup">單獨匯出 JSON</button><button id="uwp-preview">從 JSON 還原</button></div>
+<div class="actions"><button id="uwp-refresh">重新整理</button><button id="uwp-compare-cache">比對</button><button id="uwp-restore-cache" disabled>比對後匯入</button><button id="uwp-backup">單獨匯出 JSON</button><button id="uwp-preview">從 JSON 還原</button></div>
 <p id="uwp-cache-status" role="status" class="muted">讀取暫存中</p>
-<p id="uwp-status" role="status" class="muted">重新整理讀取目前勾選項目；比對及比對後匯入均使用暫存，不會覆蓋暫存。匯出沿用暫存，首次無暫存時會讀取。備份優先使用目前使用者權限；必要時才要求 UAC。還原需要目前登入帳號的管理員權限。</p>
+<p id="uwp-status" role="status" class="muted">重新整理讀取目前勾選項目；比對列出暫存與目前豁免，可個別移除；比對後匯入使用暫存，不會覆蓋暫存。匯出沿用暫存，首次無暫存時會讀取。備份優先使用目前使用者權限；必要時才要求 UAC。還原需要目前登入帳號的管理員權限。</p>
 </section>
 <section id="licenses" class="page" hidden><h2>第三方授權聲明</h2><p class="muted">本次 Windows 建置的第三方套件及授權原文。</p><pre id="license-text" tabindex="0">選擇此頁時載入</pre></section>
 <section class="log-panel"><div class="toolbar"><h3>Log</h3><button id="clear-log">清除</button></div><pre id="log" role="log" aria-live="polite"></pre></section>

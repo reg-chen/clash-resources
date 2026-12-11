@@ -39,6 +39,9 @@ fn elevated_dispatch()->Option<i32>{
         "--uwp-loopback-apply"=>{
             if args.len()!=4||args[2]!="--report"{2}else{uwp::elevated_apply(path(1).unwrap(),path(3).unwrap())}
         },
+        "--uwp-loopback-remove"=>{
+            if args.len()!=4||args[2]!="--report"{2}else{uwp::elevated_remove(path(1).unwrap(),path(3).unwrap())}
+        },
         "--uwp-loopback-backup"=>{
             if args.len()!=6||args[2]!="--report"||args[4]!="--output"{2}else{uwp::elevated_backup(path(1).unwrap(),path(3).unwrap(),path(5).unwrap())}
         },
