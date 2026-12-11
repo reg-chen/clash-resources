@@ -153,9 +153,13 @@ async fn save_controller(form:ControllerForm)->Reply<()>{
         }
     }).await
 }
+#[tauri::command]
+fn license_notices()->&'static str{
+    include_str!(concat!(env!("OUT_DIR"),"/third-party-licenses.txt"))
+}
 pub fn run()->Result<()>{
     tauri::Builder::default()
-        .invoke_handler(tauri::generate_handler![initial_state,mrs_takeover,save_mrs,build_mrs,schedule_install,schedule_remove,schedule_status,provider::generate_provider,pick_path,controller_settings,save_controller,system::doh_preview,system::doh_generate,system::doh_trust,system::uwp_backup,system::uwp_preview,system::uwp_restore])
+        .invoke_handler(tauri::generate_handler![initial_state,mrs_takeover,save_mrs,build_mrs,schedule_install,schedule_remove,schedule_status,provider::generate_provider,pick_path,controller_settings,save_controller,system::doh_preview,system::doh_generate,system::doh_trust,system::uwp_backup,system::uwp_preview,system::uwp_restore,license_notices])
         .on_window_event(|window,event|{
             if let tauri::WindowEvent::CloseRequested{api,..}=event{
                 if MUTATION.try_lock().is_err(){

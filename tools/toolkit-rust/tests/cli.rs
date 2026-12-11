@@ -1,7 +1,7 @@
 use std::process::Command;
 #[test]
 fn headless_help_and_invalid_arguments(){
-    let exe=env!("CARGO_BIN_EXE_VPN-Network-Toolkit-Rust");
+    let exe=env!("CARGO_BIN_EXE_VPN-Network-Toolkit");
     assert!(Command::new(exe).arg("--help").status().unwrap().success());
     #[cfg(not(feature="gui"))]
     assert_eq!(Command::new(exe).status().unwrap().code(),Some(2));
@@ -11,13 +11,13 @@ fn headless_help_and_invalid_arguments(){
 }
 #[test]
 fn invalid_log_path_exits_before_network(){
-    let exe=env!("CARGO_BIN_EXE_VPN-Network-Toolkit-Rust");
+    let exe=env!("CARGO_BIN_EXE_VPN-Network-Toolkit");
     let dir=tempfile::tempdir().unwrap();
     assert_eq!(Command::new(exe).arg("--warp").arg("--log-file").arg(dir.path()).status().unwrap().code(),Some(2));
 }
 #[test]
 fn mrs_rejects_invalid_profile_before_network(){
-    let exe=env!("CARGO_BIN_EXE_VPN-Network-Toolkit-Rust");
+    let exe=env!("CARGO_BIN_EXE_VPN-Network-Toolkit");
     let dir=tempfile::tempdir().unwrap();
     let profile=dir.path().join("reg-chen/VPN-Network-Toolkit");
     std::fs::create_dir_all(&profile).unwrap();
@@ -27,7 +27,7 @@ fn mrs_rejects_invalid_profile_before_network(){
 
 #[test]
 fn mrs_output_override_reaches_validation_without_persisting(){
-    let exe=env!("CARGO_BIN_EXE_VPN-Network-Toolkit-Rust");
+    let exe=env!("CARGO_BIN_EXE_VPN-Network-Toolkit");
     let dir=tempfile::tempdir().unwrap();
     let profile=dir.path().join("reg-chen/VPN-Network-Toolkit");
     std::fs::create_dir_all(&profile).unwrap();

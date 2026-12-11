@@ -100,6 +100,7 @@ document.querySelectorAll("[data-schedule]").forEach(b=>b.onclick=()=>openSchedu
 document.querySelectorAll("[data-tab]").forEach(b=>b.onclick=()=>{
   document.querySelectorAll("[data-tab]").forEach(x=>x.classList.toggle("selected",x===b));
   document.querySelectorAll(".page").forEach(x=>x.hidden=x.id!==b.dataset.tab);
+  if(b.dataset.tab==="licenses"&&!$("license-text").dataset.loaded){invoke("license_notices").then(value=>{$("license-text").textContent=value;$("license-text").dataset.loaded="true"}).catch(e=>{$("license-text").textContent=String(e)})}
 });
 $("select-all").onclick=()=>$("sources").querySelectorAll("input").forEach(x=>x.checked=true);
 $("clear-all").onclick=()=>$("sources").querySelectorAll("input").forEach(x=>x.checked=false);

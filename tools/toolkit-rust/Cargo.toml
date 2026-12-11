@@ -12,7 +12,7 @@ gui = ["dep:tauri", "dep:tauri-build", "tauri/custom-protocol"]
 tauri-build = { version = "2", optional = true }
 
 [dependencies]
-tauri = { version = "2", optional = true }
+tauri = { version = "2", optional = true, default-features = false, features = ["wry", "compression", "common-controls-v6"] }
 anyhow = "1"
 base64 = "0.22"
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
@@ -35,11 +35,16 @@ time = "0.3"
 fs2 = "0.4"
 dunce = "1"
 wait-timeout = "0.2"
-zip = { version = "4", default-features = false, features = ["deflate"] }
+zip = { version = "4", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_Security_Cryptography", "Win32_NetworkManagement_IpHelper", "Win32_Networking_WinSock", "Win32_System_Threading", "Win32_System_Diagnostics_ToolHelp", "Win32_Storage_FileSystem"] }
 
 [[bin]]
-name = "VPN-Network-Toolkit-Rust"
+name = "VPN-Network-Toolkit"
 path = "src/main.rs"
+
+[profile.release]
+opt-level = 2
+strip = "debuginfo"
+lto = false

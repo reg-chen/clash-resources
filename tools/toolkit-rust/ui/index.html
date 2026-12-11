@@ -2,7 +2,7 @@
 <html lang="zh-Hant"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>VPN Network Toolkit</title><link rel="stylesheet" href="style.css"><script src="app.js" defer></script><script src="system.js" defer></script></head>
 <body>
 <header><strong>VPN Network Toolkit</strong><div class="actions"><button id="controller-open">Controller 通知設定</button><span id="app-status" role="status">載入中</span></div></header>
-<nav aria-label="功能"><button data-tab="warp" class="selected">VPN Provider</button><button data-tab="doh">DNS / TLS</button><button data-tab="uwp">Windows 防火牆</button><button data-tab="mrs">MRS 規則</button></nav>
+<nav aria-label="功能"><button data-tab="warp" class="selected">VPN Provider</button><button data-tab="doh">DNS / TLS</button><button data-tab="uwp">Windows 防火牆</button><button data-tab="mrs">MRS 規則</button><button data-tab="licenses">授權聲明</button></nav>
 <main>
 <section id="warp" class="page">
 <h2>VPN Provider</h2>
@@ -47,6 +47,7 @@
 <div class="actions"><button id="uwp-backup">備份已勾選項目</button><button id="uwp-preview">預覽／選擇還原</button></div>
 <p id="uwp-status" role="status" class="muted">備份優先使用目前使用者權限；必要時才要求 UAC。還原需要目前登入帳號的管理員權限。</p>
 </section>
+<section id="licenses" class="page" hidden><h2>第三方授權聲明</h2><p class="muted">本次 Windows 建置的第三方套件及授權原文。</p><pre id="license-text" tabindex="0">選擇此頁時載入</pre></section>
 <section class="log-panel"><div class="toolbar"><h3>Log</h3><button id="clear-log">清除</button></div><pre id="log" role="log" aria-live="polite"></pre></section>
 </main>
 <dialog id="schedule-dialog">

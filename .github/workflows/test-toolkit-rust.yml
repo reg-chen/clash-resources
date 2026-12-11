@@ -48,8 +48,10 @@ jobs:
             ~/.cargo/registry/cache
             ~/.cargo/registry/index
             tools/toolkit-rust/target/debug
+            tools/toolkit-rust/target/release
             !tools/toolkit-rust/target/debug/incremental
-          key: toolkit-rust-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.rust.outputs.version }}-${{ hashFiles('tools/toolkit-rust/Cargo.lock') }}
+            !tools/toolkit-rust/target/release/incremental
+          key: toolkit-rust-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.rust.outputs.version }}-${{ hashFiles('tools/toolkit-rust/Cargo.lock') }}
       - name: Build and test core
         run: cargo test --all-targets --locked
       - name: Check frontend syntax
@@ -57,3 +59,52 @@ jobs:
           Get-ChildItem ui/*.js | ForEach-Object { node --check $_.FullName; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE } }
       - name: Build and test GUI-enabled toolkit
         run: cargo test --features gui --all-targets --locked
+
+      - name: Generate dependency and license audit
+        shell: pwsh
+        run: |
+          ./scripts/collect-licenses.ps1
+          "TOOLKIT_LICENSE_FILE=$(Resolve-Path target/audit/THIRD_PARTY_LICENSES.txt)" >> $env:GITHUB_ENV
+      - name: Build portable release executable
+        run: cargo build --release --features gui --locked
+      - name: Smoke-test portable release
+        shell: pwsh
+        run: |
+          $exe = (Resolve-Path target/release/VPN-Network-Toolkit.exe).Path
+          foreach ($mode in @('--mrs','--warp')) {
+            $p=Start-Process -FilePath $exe -ArgumentList @($mode,'--help') -PassThru
+            if (!$p.WaitForExit(10000)) { $p.Kill(); throw "Headless $mode opened or hung" }
+            if ($p.ExitCode -ne 0) { throw "Headless $mode failed: $($p.ExitCode)" }
+          }
+          $p=Start-Process -FilePath $exe -ArgumentList @('--uwp-loopback-apply') -PassThru
+          if (!$p.WaitForExit(10000)) { $p.Kill(); throw 'Invalid UWP invocation hung' }
+          if ($p.ExitCode -ne 2) { throw "Invalid UWP invocation returned $($p.ExitCode)" }
+          $p=Start-Process -FilePath $exe -PassThru
+          try {
+            $shown=$false
+            for ($i=0; $i -lt 40; $i++) {
+              Start-Sleep -Milliseconds 500
+              $p.Refresh()
+              if ($p.HasExited) { throw "GUI exited: $($p.ExitCode)" }
+              if ($p.MainWindowTitle -eq 'VPN Network Toolkit') { $shown=$true; break }
+            }
+            if (!$shown) { throw 'Tauri main window not found' }
+          } finally { if (!$p.HasExited) { $p.Kill(); $p.WaitForExit() } }
+          $file=Get-Item $exe
+          $hash=(Get-FileHash -Algorithm SHA256 $exe).Hash
+          "Executable: $($file.Length) bytes; SHA256: $hash" | Tee-Object -FilePath target/audit/executable.txt
+      - name: Upload migration preview EXE
+        uses: actions/upload-artifact@v7
+        with:
+          name: VPN-Network-Toolkit-Rust-preview-win-x64
+          path: tools/toolkit-rust/target/release/VPN-Network-Toolkit.exe
+          archive: false
+          if-no-files-found: error
+          retention-days: 14
+      - name: Upload build audit
+        uses: actions/upload-artifact@v7
+        with:
+          name: VPN-Network-Toolkit-Rust-build-audit
+          path: tools/toolkit-rust/target/audit/
+          if-no-files-found: error
+          retention-days: 14
