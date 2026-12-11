@@ -84,3 +84,10 @@ payload:
   - DOMAIN-SUFFIX,deviantart.com
   - DOMAIN-SUFFIX,deviantart.net
   - DOMAIN-SUFFIX,sta.sh
+
+  # X / Twitter (VPN / IP reputation sensitive)
+  # Dedicated media/static hosts in warp.yaml retain their routing precedence.
+  - DOMAIN-SUFFIX,x.com
+  - DOMAIN-SUFFIX,twitter.com
+  - DOMAIN-SUFFIX,twimg.com
+  - DOMAIN-SUFFIX,t.co
