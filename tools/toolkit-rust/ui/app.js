@@ -1,7 +1,7 @@
 "use strict";
 const $=id=>document.getElementById(id);
 const invoke=(command,args={})=>window.__TAURI__.core.invoke(command,args);
-let state,task=null,busy=false;
+let state,task=null,busy=false,activeProvider="pia";const sessionCredentials={};let secretEdited=false;
 const log=(scope,message)=>{
   const node=$("log");node.append(document.createTextNode("["+scope+"] "+message+"\n"));
   if(node.textContent.length>300000)node.textContent=node.textContent.slice(-240000);
@@ -9,8 +9,8 @@ const log=(scope,message)=>{
 };
 function setBusy(value){
   busy=value;
-  document.querySelectorAll("main button,nav button,main input,dialog#schedule-dialog button,dialog#schedule-dialog input,dialog#schedule-dialog select").forEach(el=>el.disabled=value);
-  $("app-status").textContent=value?"執行中":"就緒";
+  document.querySelectorAll("main button,nav button,main input,main select,header button,dialog#schedule-dialog button,dialog#schedule-dialog input,dialog#schedule-dialog select,dialog#controller-dialog button,dialog#controller-dialog input").forEach(el=>el.disabled=value);
+  $("app-status").textContent=value?"執行中":"就緒";if(!value&&state)refreshProvider();
 }
 async function work(fn){
   if(busy)return;
@@ -85,7 +85,7 @@ $("schedule-form").onsubmit=event=>{
     }
     const result=await invoke("schedule_install",{request});
     if(task==="mrs")state.mrs.hours=request.form.hours;
-    else{state.warp_schedule={mode:request.mode,time:request.time,interval:request.interval_days};$("warp-dir").value=request.out_dir}
+    else{state.warp_schedule={mode:request.mode,time:request.time,interval:request.interval_days};$("warp-dir").value=request.out_dir;storeProvider()}
     $("schedule-result").textContent=result;await refreshSchedule();
   });
 };
@@ -112,17 +112,70 @@ $("mrs-run").onclick=()=>work(async()=>{
   const result=await invoke("build_mrs",{form,confirmedRoot});
   log("mrs",result.pending.length?"MRS 有效；Controller 通知待重試："+result.pending.join(", "):"建置成功："+result.root);
 });
+function providerForm(){
+  return {provider:activeProvider,openvpn:$("provider-ov").checked,wireguard:$("provider-wg").checked,udp_zip:$("provider-udp").value.trim(),tcp_zip:$("provider-tcp").value.trim(),out_dir:$("warp-dir").value.trim(),username:$("provider-user").value.trim(),password:$("provider-pass").value,single_file:$("provider-single").value==="true",exclude_streaming:$("provider-exclude").checked,safe_paths:$("provider-safe").checked};
+}
+function storeProvider(){
+  const {username,password,safe_paths,provider,...settings}=providerForm();
+  state.providers[provider]=settings;sessionCredentials[provider]={username,password};
+}
+function restoreProvider(provider){
+  activeProvider=provider;const p=state.providers[provider]??{},c=sessionCredentials[provider]??{};
+  $("provider").value=provider;$("provider-ov").checked=p.openvpn??provider!=="warp";$("provider-wg").checked=p.wireguard??provider!=="surfshark";
+  $("provider-udp").value=p.udp_zip??"";$("provider-tcp").value=p.tcp_zip??"";$("warp-dir").value=p.out_dir||(provider==="warp"?"P:\\Clash":"");
+  $("provider-user").value=c.username??"";$("provider-pass").value=c.password??"";$("provider-safe").checked=false;
+  $("provider-single").value=String(p.single_file??false);$("provider-exclude").checked=p.exclude_streaming??true;
+  refreshProvider();
+}
+function refreshProvider(){
+  const warp=activeProvider==="warp",ss=activeProvider==="surfshark";
+  if(warp){$("provider-ov").checked=false;$("provider-wg").checked=true}
+  if(ss)$("provider-wg").checked=false;
+  $("provider-ov").disabled=busy||warp;$("provider-wg").disabled=busy||warp||ss;
+  for(const id of ["provider-udp-row","provider-udp-label","provider-auth","provider-auth-label","provider-single","provider-mode-label","provider-filter","provider-filter-label"])$(id).hidden=warp;
+  for(const id of ["provider-tcp-label","provider-tcp-row"])$(id).hidden=warp||ss;
+  $("provider-udp-label").textContent=ss?"OpenVPN ZIP":"OpenVPN UDP ZIP";
+  for(const id of ["provider-udp","provider-tcp"])$(id).disabled=busy||!$("provider-ov").checked;
+  document.querySelectorAll('[data-kind="zip"]').forEach(b=>b.disabled=busy||!$("provider-ov").checked);
+  $("warp-schedule").disabled=busy||!warp;
+}
+$("provider").onchange=()=>{storeProvider();restoreProvider($("provider").value)};
+$("provider-ov").onchange=refreshProvider;
+$("provider-reveal").onchange=()=>{$("provider-pass").type=$("provider-reveal").checked?"text":"password"};
+document.querySelectorAll("[data-pick]").forEach(b=>b.onclick=()=>work(async()=>{
+  const target=$(b.dataset.pick),path=await invoke("pick_path",{kind:b.dataset.kind,initial:target.value});
+  if(path!==null)target.value=path;
+}));
 $("warp-run").onclick=()=>work(async()=>{
-  const result=await invoke("build_warp",{outDir:$("warp-dir").value.trim()});
-  log("warp",result.pending.length?"WARP 有效；Controller 通知待重試："+result.pending.join(", "):"生成成功："+result.path);
+  const form=providerForm();storeProvider();
+  const result=await invoke("generate_provider",{form});
+  log("provider","生成成功："+result.root);
+  if(result.pending.length)log("WARN","Controller 通知待重試："+result.pending.join(", "));
+  for(const message of result.warnings)log("WARN",message);
+  $("provider-safe").checked=false;
 });
+$("controller-open").onclick=()=>work(async()=>{
+  const p=await invoke("controller_settings");
+  $("controller-mrs").checked=p.mrs;$("controller-warp").checked=p.warp;$("controller-url").value=p.url;
+  $("controller-secret").value=p.secret;$("controller-secret").type="password";$("controller-reveal").checked=false;secretEdited=false;
+  $("controller-warning").textContent=p.warning||"兩種通知共用連線設定，獨立儲存。";
+  $("controller-dialog").showModal();
+});
+$("controller-secret").oninput=()=>{secretEdited=true};
+$("controller-reveal").onchange=()=>{$("controller-secret").type=$("controller-reveal").checked?"text":"password"};
+$("controller-close").onclick=()=>$("controller-dialog").close();
+$("controller-dialog").addEventListener("close",()=>{$("controller-secret").value="";secretEdited=false});
+$("controller-form").onsubmit=e=>{e.preventDefault();work(async()=>{
+  await invoke("save_controller",{form:{mrs:$("controller-mrs").checked,warp:$("controller-warp").checked,url:$("controller-url").value,secret:secretEdited?$("controller-secret").value:null}});
+  $("controller-dialog").close();log("controller","設定已儲存");
+})};
 (async()=>{
   setBusy(true);
   try{
     state=await invoke("initial_state");
     // Event registration uses local capability permissions only.
     await window.__TAURI__.event.listen("toolkit-log",event=>log(event.payload.scope,event.payload.message));
-    $("warp-dir").value=state.warp_dir||"P:\\Clash";$("mrs-dir").value=state.mrs.directory??"P:\\Clash";$("mrs-exe").value=state.mrs.mihomo??"";
+    restoreProvider(["pia","surfshark","warp"].includes(state.provider)?state.provider:"pia");$("mrs-dir").value=state.mrs.directory??"P:\\Clash";$("mrs-exe").value=state.mrs.mihomo??"";
     for(const item of state.catalog){
       const label=document.createElement("label"),input=document.createElement("input");
       input.type="checkbox";input.value=item.name;input.checked=(state.mrs.sources??[]).includes(item.name);

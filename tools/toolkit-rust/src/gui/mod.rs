@@ -1,10 +1,11 @@
 //! GUI adapter: the native core is independent of Tauri.
+mod provider;
 use anyhow::{Context,Result,ensure};
 use serde::{Deserialize,Serialize};
 use serde_json::{json,Map,Value};
 use std::{path::PathBuf,sync::Mutex};
 use tauri::{AppHandle,Emitter};
-use vpn_network_toolkit_core::{mrs,providers::warp,scheduler,settings,logging::{Sink,LogKind,Capture}};
+use vpn_network_toolkit_core::{mrs,scheduler,settings,credentials,windows::dialogs};
 static MUTATION:Mutex<()>=Mutex::new(());
 type Reply<T>=std::result::Result<T,String>;
 
@@ -38,12 +39,16 @@ async fn initial_state()->Reply<Value>{
         let profile=settings::load_profile(&settings::profile_path()?)?;
         let config=settings::load_settings()?;
         let catalog:Vec<_>=mrs::source::catalog()?.into_iter().map(|s|json!({"name":s.name(),"distribution":if s.local_only(){"local"}else{"public"}})).collect();
-        let warp_dir=config.get("providers").and_then(|p|p.get("warp")).and_then(|p|p.get("out_dir")).and_then(Value::as_str).unwrap_or("");
+        let providers:Map<String,Value>=["pia","surfshark","warp"].into_iter().map(|name|{
+            let old=config.get("providers").and_then(|p|p.get(name));
+            let fields:Map<String,Value>=["udp_zip","tcp_zip","out_dir","openvpn","wireguard","single_file","exclude_streaming"].into_iter().filter_map(|key|old.and_then(|v|v.get(key)).map(|v|(key.to_owned(),v.clone()))).collect();
+            (name.to_owned(),Value::Object(fields))
+        }).collect();
         // Send only the fields the GUI needs. DPAPI ciphertext and unknown keys remain native.
         Ok(json!({
             "mrs":{"directory":profile.get("directory"),"mihomo":profile.get("mihomo"),"sources":profile.get("sources"),"hours":profile.get("hours")},
             "catalog":catalog,
-            "warp_dir":warp_dir,
+            "provider":config.get("provider"),"providers":providers,
             "warp_schedule":config.get("warp_schedule")
         }))
     }).await
@@ -113,25 +118,42 @@ async fn schedule_status()->Reply<Vec<scheduler::TaskStatus>>{
     blocking(scheduler::status).await
 }
 #[tauri::command]
-async fn build_warp(app:AppHandle,out_dir:PathBuf)->Reply<Value>{
-    blocking(move||{
-        ensure!(!out_dir.as_os_str().is_empty(),"請選擇輸出目錄。");
-        let mut config=settings::load_settings()?;
-        let providers=config.entry("providers").or_insert_with(||json!({})).as_object_mut().context("Invalid provider settings")?;
-        providers.entry("warp").or_insert_with(||json!({})).as_object_mut().context("Invalid WARP settings")?.insert("out_dir".into(),json!(out_dir));
-        settings::save_settings(&config)?;
-        let mut log=Capture::open(LogKind::Warp,None,true,|message|{let _=app.emit("toolkit-log",json!({"scope":"warp","message":message}));})?;
-        log.emit("===== WARP manual run =====")?;
-        let (path,pending)=match warp::generate_warp(&out_dir,std::time::Duration::from_secs(15),&mut log)?{
-            warp::WarpOutcome::Complete(path)=>(path,vec![]),
-            warp::WarpOutcome::Pending(path,pending)=>(path,pending)
+async fn pick_path(kind:String,initial:String)->Reply<Option<PathBuf>>{
+    blocking(move||dialogs::pick(&kind,&initial)).await
+}
+#[tauri::command]
+async fn controller_settings()->Reply<Value>{
+    blocking(||{
+        let p=settings::load_profile(&settings::profile_path()?)?;
+        let secret=credentials::unprotect_secret(p.get("controller_secret_dpapi").and_then(Value::as_str).unwrap_or(""));
+        let (secret,warning)=match secret{
+            Ok(s)=>(s.to_string(),""),
+            Err(_)=>(String::new(),"Controller Secret 無法解密，請重新輸入。")
         };
-        Ok(json!({"path":path,"pending":pending}))
+        Ok(json!({"mrs":settings::notify_mrs(&p),"warp":settings::notify_warp(&p),"url":p.get("controller_url").and_then(Value::as_str).unwrap_or(vpn_network_toolkit_core::controller::DEFAULT_URL),"secret":secret,"warning":warning}))
+    }).await
+}
+#[derive(Deserialize)]
+struct ControllerForm{mrs:bool,warp:bool,url:String,secret:Option<String>}
+#[tauri::command]
+async fn save_controller(form:ControllerForm)->Reply<()>{
+    blocking(move||{
+        let path=settings::profile_path()?;
+        if let Some(secret)=form.secret{
+            let secret=zeroize::Zeroizing::new(secret);
+            settings::save_controller_settings(&path,form.mrs,form.warp,&form.url,&secret)
+        }else{
+            let mut p=settings::load_profile(&path)?;
+            p.insert("notify_controller".into(),json!(form.mrs));
+            p.insert("notify_warp_controller".into(),json!(form.warp));
+            p.insert("controller_url".into(),json!(vpn_network_toolkit_core::controller::normalize_url(&form.url)?));
+            settings::write_json(&path,&p)
+        }
     }).await
 }
 pub fn run()->Result<()>{
     tauri::Builder::default()
-        .invoke_handler(tauri::generate_handler![initial_state,mrs_takeover,save_mrs,build_mrs,schedule_install,schedule_remove,schedule_status,build_warp])
+        .invoke_handler(tauri::generate_handler![initial_state,mrs_takeover,save_mrs,build_mrs,schedule_install,schedule_remove,schedule_status,provider::generate_provider,pick_path,controller_settings,save_controller])
         .run(tauri::generate_context!())?;
     Ok(())
 }

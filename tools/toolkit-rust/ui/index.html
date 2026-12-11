@@ -1,18 +1,27 @@
 <!doctype html>
 <html lang="zh-Hant"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>VPN Network Toolkit</title><link rel="stylesheet" href="style.css"><script src="app.js" defer></script></head>
 <body>
-<header><strong>VPN Network Toolkit</strong><span id="app-status" role="status">載入中</span></header>
-<nav aria-label="功能"><button data-tab="warp" class="selected">VPN Provider · WARP</button><button data-tab="mrs">MRS 規則</button></nav>
+<header><strong>VPN Network Toolkit</strong><div class="actions"><button id="controller-open">Controller 通知設定</button><span id="app-status" role="status">載入中</span></div></header>
+<nav aria-label="功能"><button data-tab="warp" class="selected">VPN Provider</button><button data-tab="mrs">MRS 規則</button></nav>
 <main>
 <section id="warp" class="page">
-<h2>Cloudflare WARP</h2>
-<div class="form-grid"><label for="warp-dir">輸出目錄</label><input id="warp-dir" placeholder="P:\Clash"></div>
-<p class="muted">WireGuard · 產出 providers/warp.yaml</p>
-<div class="actions"><button class="primary" id="warp-run">執行</button><button data-schedule="warp">安裝／管理排程</button></div>
+<h2>VPN Provider</h2>
+<div class="form-grid">
+<label for="provider">供應商</label><select id="provider"><option value="pia">PIA</option><option value="surfshark">Surfshark</option><option value="warp">Cloudflare WARP</option></select>
+<label>輸出協定</label><div class="actions"><label><input id="provider-ov" type="checkbox"> OpenVPN</label><label><input id="provider-wg" type="checkbox"> WireGuard</label></div>
+<label for="provider-udp" id="provider-udp-label">OpenVPN UDP ZIP</label><div class="path-row" id="provider-udp-row"><input id="provider-udp"><button data-pick="provider-udp" data-kind="zip">瀏覽</button></div>
+<label for="provider-tcp" id="provider-tcp-label">OpenVPN TCP ZIP</label><div class="path-row" id="provider-tcp-row"><input id="provider-tcp"><button data-pick="provider-tcp" data-kind="zip">瀏覽</button></div>
+<label id="provider-auth-label">帳號／密碼</label><div class="actions" id="provider-auth"><input id="provider-user" autocomplete="off" placeholder="帳號"><input id="provider-pass" type="password" autocomplete="off" placeholder="密碼"><label class="nowrap"><input id="provider-reveal" type="checkbox"> 顯示</label></div>
+<label for="warp-dir">輸出目錄</label><div class="path-row"><input id="warp-dir" placeholder="P:\Clash"><button data-pick="warp-dir" data-kind="directory">瀏覽</button></div>
+<span></span><label><input id="provider-safe" type="checkbox"> 加入 providers 至系統 SAFE_PATHS（需管理員權限）</label>
+<label id="provider-mode-label" for="provider-single">輸出模式</label><select id="provider-single"><option value="false">分節點檔案</option><option value="true">單一檔案</option></select>
+<label id="provider-filter-label">節點過濾</label><label id="provider-filter"><input id="provider-exclude" type="checkbox"> 排除 Streaming Optimized</label>
+</div>
+<div class="actions"><button class="primary" id="warp-run">執行</button><button data-schedule="warp" id="warp-schedule">安裝／管理排程</button></div>
 </section>
 <section id="mrs" class="page" hidden>
 <h2>本機 MRS 建置</h2>
-<div class="form-grid"><label for="mrs-dir">Clash 根目錄</label><input id="mrs-dir"><label for="mrs-exe">備援 EXE</label><input id="mrs-exe" placeholder="自動偵測；選填備援路徑"></div>
+<div class="form-grid"><label for="mrs-dir">Clash 根目錄</label><div class="path-row"><input id="mrs-dir"><button data-pick="mrs-dir" data-kind="directory">瀏覽</button></div><label for="mrs-exe">備援 EXE</label><div class="path-row"><input id="mrs-exe" placeholder="自動偵測；選填備援路徑"><button data-pick="mrs-exe" data-kind="exe">瀏覽</button></div></div>
 <div class="toolbar"><h3>情報來源</h3><button id="select-all">全選</button><button id="clear-all">清除</button></div>
 <div id="sources"></div>
 <p class="muted">本機建置；不會上傳規則。既有 HTTP provider 須先切換為 file。</p>
@@ -31,4 +40,8 @@
 </form>
 </dialog>
 <dialog id="confirm-dialog"><h2 id="confirm-title"></h2><p id="confirm-text"></p><div class="actions dialog-actions"><button id="confirm-yes" class="primary">確定</button><button id="confirm-no">取消</button></div></dialog>
+<dialog id="controller-dialog"><form id="controller-form"><h2>Controller 通知設定</h2>
+<label><input id="controller-mrs" type="checkbox"> MRS 建置後通知</label><br><label><input id="controller-warp" type="checkbox"> WARP 生成後通知</label>
+<div class="form-grid"><label for="controller-url">Controller URL</label><input id="controller-url" required><label for="controller-secret">Secret（選填）</label><div class="actions"><input id="controller-secret" type="password" autocomplete="off"><label class="nowrap"><input id="controller-reveal" type="checkbox"> 顯示</label></div></div>
+<p class="muted" id="controller-warning"></p><div class="actions dialog-actions"><button type="submit" class="primary">儲存設定</button><button type="button" id="controller-close">取消</button></div></form></dialog>
 </body></html>

@@ -19,6 +19,10 @@ concurrency:
 jobs:
   test:
     runs-on: windows-latest
+    env:
+      CARGO_INCREMENTAL: 0
+      CARGO_PROFILE_DEV_DEBUG: 0
+      CARGO_PROFILE_TEST_DEBUG: 0
     defaults:
       run:
         working-directory: tools/toolkit-rust
@@ -32,13 +36,23 @@ jobs:
             rules/privacy/custom.txt
             rules/ads/custom.txt
           sparse-checkout-cone-mode: false
-      - name: Check Rust version
-        run: rustc --version
+      - name: Resolve build inputs
+        id: rust
+        run: |
+          rustc --version
+          "version=$(rustc --version)" >> $env:GITHUB_OUTPUT
+          cargo generate-lockfile
+      - uses: actions/cache@v5
+        with:
+          path: |
+            ~/.cargo/registry/cache
+            ~/.cargo/registry/index
+            tools/toolkit-rust/target/debug
+            !tools/toolkit-rust/target/debug/incremental
+          key: toolkit-rust-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.rust.outputs.version }}-${{ hashFiles('tools/toolkit-rust/Cargo.lock') }}
       - name: Build and test core
-        run: cargo test --all-targets
+        run: cargo test --all-targets --locked
       - name: Check frontend syntax
         run: node --check ui/app.js
-      - name: Build GUI-enabled toolkit
-        run: cargo build --features gui
-      - name: Verify GUI-enabled headless dispatch
-        run: cargo test --features gui --test cli
+      - name: Build and test GUI-enabled toolkit
+        run: cargo test --features gui --all-targets --locked
