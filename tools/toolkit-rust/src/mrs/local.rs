@@ -38,11 +38,25 @@ fn resolve_root(path:&Path)->Result<PathBuf>{
 }
 
 pub fn validate(profile:&Map<String,Value>)->Result<Validated>{
+    validate_with_output(profile,None)
+}
+
+pub fn validate_with_output(profile:&Map<String,Value>,out_dir:Option<&Path>)->Result<Validated>{
     let ids:Vec<String>=serde_json::from_value(profile.get("sources").context("Missing sources")?.clone()).context("Invalid source selection")?;
     let selected=source::select(&ids)?;
     let hours=profile.get("hours").and_then(Value::as_u64).filter(|h|(1..=744).contains(h)).context("排程間隔必須為 1–744 的整數小時。")? as u32;
-    let dir=profile.get("directory").and_then(Value::as_str).filter(|v|!v.trim().is_empty()).context("請選擇本機輸出目錄。")?;
-    let root=resolve_root(&compiler::expand_home(dir))?;
+    let dir=match out_dir {
+        Some(path)=>match path.to_str() {
+            Some(value)=>compiler::expand_home(value),
+            None=>path.to_owned(),
+        },
+        None=>{
+            let value=profile.get("directory").and_then(Value::as_str)
+                .filter(|v|!v.trim().is_empty()).context("請選擇本機輸出目錄。")?;
+            compiler::expand_home(value)
+        }
+    };
+    let root=resolve_root(&dir)?;
     if let Some(manual)=profile.get("mihomo").and_then(Value::as_str).map(str::trim).filter(|s|!s.is_empty()){
         ensure!(compiler::expand_home(manual).is_absolute(),"備援執行檔必須為絕對路徑。");
     }
@@ -100,6 +114,11 @@ fn build_local(valid:&Validated,work:&Path,cache:&Path,exe:&Path,builder:&Path,f
 }
 
 pub fn run(profile:Option<Map<String,Value>>,on_message:impl FnMut(&str))->Result<Outcome>{
+    run_with_output(profile,None,on_message)
+}
+
+/// An explicit output directory overrides the profile for this execution only.
+pub fn run_with_output(profile:Option<Map<String,Value>>,out_dir:Option<&Path>,on_message:impl FnMut(&str))->Result<Outcome>{
     let base=logging::local_data_root()?.join("local-mrs");
     fs::create_dir_all(&base)?;
     let _lock=BuildLock::acquire(&base.join("build.lock"))?;
@@ -110,7 +129,7 @@ pub fn run(profile:Option<Map<String,Value>>,on_message:impl FnMut(&str))->Resul
     let result=(||->Result<Outcome>{
         publish::cleanup_workspace(&work,&mut log)?;
         let profile=match profile{Some(p)=>p,None=>settings::load_profile(&settings::profile_path()?)?};
-        let valid=validate(&profile)?;
+        let valid=validate_with_output(&profile,out_dir)?;
         log.emit(&format!("Output: {}",valid.root.display()))?;
         fs::create_dir_all(&valid.root)?;
         publish::cleanup_legacy(&valid.root)?;
@@ -136,8 +155,8 @@ pub fn run(profile:Option<Map<String,Value>>,on_message:impl FnMut(&str))->Resul
     result
 }
 
-pub fn run_cli()->i32{
-    match run(None,|_|{}){
+pub fn run_cli(out_dir:Option<&Path>)->i32{
+    match run_with_output(None,out_dir,|_|{}){
         Ok(outcome) if outcome.pending.is_empty()=>0,
         Ok(_)=>3,
         Err(e) if e.chain().any(|cause|cause.is::<std::io::Error>())=>2,
@@ -161,6 +180,29 @@ mod tests{
         fn convert(&self,_:&str,_:&Path,target:&Path,_:&mut dyn Sink)->Result<()>{
             self.calls.set(self.calls.get()+1);fs::write(target,b"MOCK-MRS")?;Ok(())
         }
+    }
+    #[test]
+    fn output_override_is_run_local_and_checks_takeover()->Result<()>{
+        let d=tempfile::tempdir()?;
+        let configured=d.path().join("configured");
+        let override_dir=d.path().join("override");
+        let profile:Map<String,Value>=serde_json::from_value(serde_json::json!({
+            "directory":configured,"sources":["security-threat","security-ip-hagezi","privacy-native-apple","ads-popup"],
+            "hours":2,"notify_controller":false
+        }))?;
+        let expected=dunce::canonicalize(d.path())?;
+        assert_eq!(validate(&profile)?.root,expected.join("configured"));
+        assert_eq!(validate_with_output(&profile,Some(&override_dir))?.root,expected.join("override"));
+        assert_eq!(validate(&profile)?.root,expected.join("configured"));
+        assert!(validate_with_output(&profile,Some(Path::new("relative"))).is_err());
+        let existing=override_dir.join(merge::OUTPUTS[0]);
+        fs::create_dir_all(existing.parent().unwrap())?;
+        fs::write(existing,b"existing")?;
+        assert!(validate_with_output(&profile,Some(&override_dir)).is_err());
+        let mut approved=profile.clone();
+        approved.insert("takeover_root".into(),serde_json::to_value(expected.join("override"))?);
+        assert_eq!(validate_with_output(&approved,Some(&override_dir))?.root,expected.join("override"));
+        Ok(())
     }
     #[test]
     fn validates_and_rebuilds_tampered_cache()->Result<()>{
