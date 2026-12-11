@@ -1,0 +1,30 @@
+name: Test Rust Toolkit (migration)
+
+on:
+  push:
+    branches: ["refactor/rust-tauri-toolkit"]
+    paths:
+      - "tools/toolkit-rust/**"
+      - ".github/workflows/test-toolkit-rust.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: toolkit-rust-migration
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: tools/toolkit-rust
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          sparse-checkout: tools/toolkit-rust
+      - name: Check Rust version
+        run: rustc --version
+      - name: Build and test core
+        run: cargo test --all-targets
