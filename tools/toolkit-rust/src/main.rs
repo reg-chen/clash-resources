@@ -12,7 +12,7 @@ fn positive_timeout(value:&str)->Result<f64,String>{
 }
 
 #[derive(Parser)]
-#[command(about="Native Toolkit migration preview — headless WARP and MRS")]
+#[command(about="VPN Network Toolkit — headless WARP and MRS")]
 #[command(group(clap::ArgGroup::new("mode").required(true).args(["warp","mrs"])))]
 struct Args{
     #[arg(long)]

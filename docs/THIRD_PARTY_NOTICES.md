@@ -42,6 +42,7 @@
 | 來源／權利人 | 使用方式 | 授權／權利聲明 |
 | --- | --- | --- |
 | [Microsoft Fluent UI Emoji](https://github.com/microsoft/fluentui-emoji)（經 [Iconify](https://icon-sets.iconify.design/fluent-emoji-flat/)） | `icons/fluent-emoji-flat/` | MIT；Copyright (c) Microsoft Corporation；[完整授權與歸屬](FLUENT_EMOJI_ATTRIBUTION.md) |
+| [Microsoft Fluent UI System Icons](https://github.com/microsoft/fluentui-system-icons) | Toolkit 應用程式 Globe Shield Color SVG 及其多尺寸 ICO | MIT；Copyright (c) 2020 Microsoft Corporation；[固定來源及完整授權](../tools/toolkit-rust/icons/ATTRIBUTION.md) |
 | [Cloudflare](https://raw.githubusercontent.com/devicons/devicon/32fe1d3b3f36ad11f90ab94f7db59738139c2bf6/icons/cloudflare/cloudflare-original.svg)（Devicon） | 外部引用 | [商標政策](https://www.cloudflare.com/trademark/) |
 | [Private Internet Access](https://raw.githubusercontent.com/glincker/thesvg/bec352dd80ed68c597d57f3aa599b40eb9ecd4ee/public/icons/private-internet-access/default.svg)（theSVG） | 外部引用 | 商標權歸其權利人 |
 | [Surfshark](https://raw.githubusercontent.com/glincker/thesvg/bec352dd80ed68c597d57f3aa599b40eb9ecd4ee/public/icons/surfshark/default.svg)（theSVG） | 外部引用 | [媒體使用政策](https://surfshark.com/press) |
