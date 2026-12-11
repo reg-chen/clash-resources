@@ -1,0 +1,9 @@
+$definition = $service.NewTask(0)
+$definition.Settings.Enabled = $true
+$definition.Settings.StartWhenAvailable = $true
+$definition.Settings.MultipleInstances = 2
+$definition.Settings.DisallowStartIfOnBatteries = $false
+$definition.Settings.StopIfGoingOnBatteries = $false
+$definition.Principal.UserId = [Security.Principal.WindowsIdentity]::GetCurrent().Name
+$definition.Principal.LogonType = 3
+$definition.Principal.RunLevel = 0
