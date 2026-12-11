@@ -7,3 +7,4 @@ pub mod providers;
 pub mod mrs;
 pub mod scheduler;
 pub mod windows;
+pub mod doh;

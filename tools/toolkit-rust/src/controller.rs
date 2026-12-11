@@ -42,11 +42,7 @@ fn validate_addresses(addresses: &[SocketAddr]) -> Result<()> {
 }
 
 fn ca_path() -> Option<PathBuf> {
-    let base = PathBuf::from(std::env::var_os("LOCALAPPDATA")?).join("reg-chen");
-    let current = base.join("VPN-Network-Toolkit").join("doh-ca");
-    let legacy = base.join("VPN-Mihomo-Generator").join("doh-ca");
-    let selected = if current.exists() || !legacy.exists() { current } else { legacy };
-    let ca = selected.join("root-ca.crt");
+    let ca = crate::doh::ca_directory().ok()?.join("root-ca.crt");
     ca.is_file().then_some(ca)
 }
 
