@@ -46,7 +46,10 @@
 <h2>UWP Loopback 豁免</h2><p class="muted">僅備份已勾選的 AppContainer 身分，不是完整 Windows 防火牆規則。還原時重新比對本機 SID，保留既有豁免。</p>
 <div class="actions"><button id="uwp-refresh">重新整理</button><button id="uwp-compare-cache">比對</button><button id="uwp-restore-cache" disabled>比對後匯入</button><button id="uwp-backup">單獨匯出 JSON</button><button id="uwp-preview">從 JSON 還原</button></div>
 <p id="uwp-cache-status" role="status" class="muted">讀取暫存中</p>
-<p id="uwp-status" role="status" class="muted">重新整理讀取目前勾選項目；比對列出暫存與目前豁免，可個別移除；比對後匯入使用暫存，不會覆蓋暫存。匯出沿用暫存，首次無暫存時會讀取。備份優先使用目前使用者權限；必要時才要求 UAC。還原需要目前登入帳號的管理員權限。</p>
+<p id="uwp-status" role="status" class="muted">重新整理會更新暫存；比對只讀取目前豁免。匯出沿用暫存；實際移除與還原需要目前登入帳號的管理員權限。</p>
+<p id="uwp-list-hint" class="muted" role="status"></p>
+<div class="toolbar uwp-list-toolbar"><h3 id="uwp-count" role="status">進入頁面時讀取</h3><button id="uwp-all" hidden>全選可還原項目</button><button id="uwp-none" hidden>清除</button><button class="primary" id="uwp-apply" hidden disabled>還原所選項目</button><button id="uwp-close" hidden>返回比對</button></div>
+<div id="uwp-rows" aria-label="UWP Loopback 豁免清單"></div>
 </section>
 <section id="licenses" class="page" hidden><h2>第三方授權聲明</h2><p class="muted">本次 Windows 建置的第三方套件及授權原文。</p><pre id="license-text" tabindex="0">選擇此頁時載入</pre></section>
 <section class="log-panel"><div class="toolbar"><h3>Log</h3><button id="clear-log">清除</button></div><pre id="log" role="log" aria-live="polite"></pre></section>
@@ -66,12 +69,6 @@
 <label><input id="controller-mrs" type="checkbox"> MRS 建置後通知</label><br><label><input id="controller-warp" type="checkbox"> WARP 生成後通知</label>
 <div class="form-grid"><label for="controller-url">Controller URL</label><input id="controller-url" required><label for="controller-secret">Secret（選填）</label><div class="actions"><input id="controller-secret" type="password" autocomplete="off"><label class="nowrap"><input id="controller-reveal" type="checkbox"> 顯示</label></div></div>
 <p class="muted" id="controller-warning"></p><div class="actions dialog-actions"><button type="submit" class="primary">儲存設定</button><button type="button" id="controller-close">取消</button></div></form></dialog>
-<dialog id="uwp-dialog"><h2 id="uwp-dialog-title">選擇 UWP Loopback 還原項目</h2>
-<p id="uwp-dialog-hint" class="muted">只能選擇目前已安裝且尚未豁免的 App。</p>
-<div class="toolbar"><h3 id="uwp-count"></h3><button id="uwp-all">全選可還原項目</button><button id="uwp-none">清除</button></div>
-<div id="uwp-rows"></div>
-<div class="actions dialog-actions"><button class="primary" id="uwp-apply">還原所選項目</button><button id="uwp-close">取消</button></div>
-</dialog>
 <dialog id="source-dialog"><form id="source-form"><h2 id="source-title">情報來源</h2>
 <div class="form-grid"><label for="source-name">名稱</label><input id="source-name" required pattern="(security|privacy|ads)-[a-z0-9]+(-[a-z0-9]+)*" maxlength="100" placeholder="security-example">
 <label for="source-url">HTTPS URL</label><input id="source-url" type="url" required maxlength="4096">

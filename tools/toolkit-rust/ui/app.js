@@ -9,7 +9,7 @@ const log=(scope,message)=>{
 };
 function setBusy(value){
   busy=value;
-  document.querySelectorAll("main button,nav button,main input,main select,main textarea,header button,dialog#schedule-dialog button,dialog#schedule-dialog input,dialog#schedule-dialog select,dialog#controller-dialog button,dialog#controller-dialog input,dialog#uwp-dialog button,dialog#uwp-dialog input,dialog#source-dialog button,dialog#source-dialog input,dialog#source-dialog select,dialog#settings-dialog button,dialog#settings-dialog input").forEach(el=>el.disabled=value);
+  document.querySelectorAll("main button,nav button,main input,main select,main textarea,header button,dialog#schedule-dialog button,dialog#schedule-dialog input,dialog#schedule-dialog select,dialog#controller-dialog button,dialog#controller-dialog input,dialog#source-dialog button,dialog#source-dialog input,dialog#source-dialog select,dialog#settings-dialog button,dialog#settings-dialog input").forEach(el=>el.disabled=value);
   $("app-status").textContent=value?"執行中":"就緒";if(!value&&state){refreshProvider();if(typeof refreshSystemControls==="function")refreshSystemControls()}
 }
 async function work(fn){
@@ -99,11 +99,15 @@ $("schedule-remove").onclick=()=>work(async()=>{
 $("schedule-close").onclick=()=>$("schedule-dialog").close();
 $("schedule-dialog").addEventListener("cancel",e=>{if(busy)e.preventDefault()});
 document.querySelectorAll("[data-schedule]").forEach(b=>b.onclick=()=>openSchedule(b.dataset.schedule));
+function selectPage(tab){
+  document.querySelectorAll("[data-tab]").forEach(x=>x.classList.toggle("selected",x.dataset.tab===tab));
+  document.querySelectorAll(".page").forEach(x=>x.hidden=x.id!==tab);
+  document.querySelector(".log-panel").hidden=tab==="licenses";
+  if(tab==="licenses"&&!$("license-text").dataset.loaded){invoke("license_notices").then(value=>{$("license-text").textContent=value;$("license-text").dataset.loaded="true"}).catch(e=>{$("license-text").textContent=String(e)})}
+}
 document.querySelectorAll("[data-tab]").forEach(b=>b.onclick=()=>{
-  document.querySelectorAll("[data-tab]").forEach(x=>x.classList.toggle("selected",x===b));
-  document.querySelectorAll(".page").forEach(x=>x.hidden=x.id!==b.dataset.tab);
-  document.querySelector(".log-panel").hidden=b.dataset.tab==="licenses";
-  if(b.dataset.tab==="licenses"&&!$("license-text").dataset.loaded){invoke("license_notices").then(value=>{$("license-text").textContent=value;$("license-text").dataset.loaded="true"}).catch(e=>{$("license-text").textContent=String(e)})}
+  if(b.dataset.tab==="uwp"){work(()=>openUwpPreview(null,"compare"));return;}
+  selectPage(b.dataset.tab);
 });
 $("select-all").onclick=()=>$("sources").querySelectorAll("input[type=checkbox]").forEach(x=>x.checked=true);
 $("clear-all").onclick=()=>$("sources").querySelectorAll("input[type=checkbox]").forEach(x=>x.checked=false);
