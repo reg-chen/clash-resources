@@ -5,6 +5,8 @@ use chrono::Utc;
 use serde::{Deserialize,Serialize};
 use serde_json::{Value,json};
 use std::{collections::{BTreeMap,BTreeSet},fs,path::Path};
+use crate::settings;
+const CACHE_KEY:&str="uwp_backup";
 use crate::providers::output::atomic_write;
 use super::elevation;
 const TYPE:&str="UWP-LoopbackExemptions";
@@ -57,7 +59,9 @@ fn write_json(path:&Path,value:&impl Serialize)->Result<()>{
     let mut data=serde_json::to_vec_pretty(value)?;data.push(b'\n');atomic_write(path,&data)
 }
 pub fn read_backup(path:&Path)->Result<Vec<Identity>>{
-    let data=read_json(path)?;
+    backup_rows(&read_json(path)?)
+}
+fn backup_rows(data:&Value)->Result<Vec<Identity>>{
     ensure!(data.get("Type").and_then(Value::as_str)==Some(TYPE),"這不是 UWP Loopback 勾選項目的備份。");
     let schema=data.get("Schema").and_then(Value::as_u64).filter(|n|matches!(n,1|2)).context("不支援的 UWP Loopback JSON Schema")?;
     parse_rows(data.get("Exemptions").context("Missing exemptions")?,schema as u32)
@@ -101,8 +105,7 @@ fn check_login()->Result<(String,bool)>{
     ensure!(native::login_matches()?,"目前執行帳號與 Windows Shell 登入帳號不同");
     Ok((sid,admin))
 }
-pub fn backup(path:&Path)->Result<BackupResult>{
-    require_json(path)?;
+fn capture()->Result<(Value,BackupResult)>{
     let (sid,admin)=check_login()?;
     let temp=private_temp()?;let stage=temp.path().join("backup.json");
     let result=match backup_stage(&stage){
@@ -118,8 +121,66 @@ pub fn backup(path:&Path)->Result<BackupResult>{
         }
         Err(e)=>return Err(e)
     };
-    ensure!(read_backup(&stage)?.len()==result.recognized,"備份與執行結果不一致");
-    atomic_write(path,&fs::read(stage)?)?;
+    let snapshot=canonical_snapshot(&read_json(&stage)?)?;
+    ensure!(backup_rows(&snapshot)?.len()==result.recognized,"備份與執行結果不一致");
+    Ok((snapshot,result))
+}
+
+/// Cached and integrated backups always use the portable schema, never raw SID
+/// or an imported machine-specific identity. Keep the existing standalone
+/// schema-1 reader for compatibility with historical files.
+pub fn canonical_snapshot(data:&Value)->Result<Value>{
+    ensure!(data["Type"]==TYPE && data["Schema"]==2,"暫存僅支援可攜式 UWP Loopback Schema 2");
+    let rows=backup_rows(data)?;
+    let exported=data["ExportedAt"].as_str().context("Missing backup time")?;
+    let exported=chrono::DateTime::parse_from_rfc3339(exported).context("Invalid backup time")?;
+    let unresolved=data["UnresolvedCount"].as_u64().context("Invalid unresolved count")?;
+    ensure!(unresolved<=u32::MAX as u64,"Invalid unresolved count");
+    Ok(json!({"Schema":2,"Type":TYPE,"ExportedAt":exported.to_rfc3339(),"UnresolvedCount":unresolved,"Exemptions":rows}))
+}
+#[derive(Serialize)]
+#[serde(rename_all="PascalCase")]
+pub struct CacheStatus{pub exported_at:String,pub recognized:usize,pub unresolved:u64}
+fn snapshot_status(value:&Value)->Result<CacheStatus>{
+    Ok(CacheStatus{
+        exported_at:value["ExportedAt"].as_str().context("Missing backup time")?.to_owned(),
+        recognized:backup_rows(value)?.len(),
+        unresolved:value["UnresolvedCount"].as_u64().context("Invalid unresolved count")?
+    })
+}
+pub fn cached_from(config:&serde_json::Map<String,Value>)->Result<Option<Value>>{
+    config.get(CACHE_KEY).map(canonical_snapshot).transpose()
+}
+pub fn put_cached(config:&mut serde_json::Map<String,Value>,value:&Value)->Result<()>{
+    config.insert(CACHE_KEY.into(),canonical_snapshot(value)?);Ok(())
+}
+fn cached()->Result<Option<Value>>{cached_from(&settings::load_settings()?)}
+pub fn cache_status()->Result<Option<CacheStatus>>{
+    cached()?.as_ref().map(snapshot_status).transpose()
+}
+pub fn refresh_cache()->Result<CacheStatus>{
+    // Capture and validate first; a failed native read, UAC cancellation,
+    // or write never replaces a previously valid snapshot.
+    let (snapshot,_)=capture()?;
+    let mut config=settings::load_settings()?;
+    put_cached(&mut config,&snapshot)?;
+    let status=snapshot_status(&snapshot)?;
+    settings::save_settings(&config)?;
+    Ok(status)
+}
+pub fn export_cached(path:&Path)->Result<CacheStatus>{
+    require_json(path)?;
+    let snapshot=match cached()?{
+        Some(value)=>value,
+        None=>{refresh_cache()?;cached()?.context("Missing refreshed backup")?}
+    };
+    crate::settings_backup::write(path,&snapshot)?;
+    snapshot_status(&snapshot)
+}
+pub fn backup(path:&Path)->Result<BackupResult>{
+    require_json(path)?;
+    let (snapshot,result)=capture()?;
+    crate::settings_backup::write(path,&snapshot)?;
     Ok(result)
 }
 
@@ -131,8 +192,13 @@ pub struct Preview{
     pub status:String
 }
 pub fn restore_preview(path:&Path)->Result<Vec<Preview>>{
+    preview_rows(read_backup(path)?)
+}
+pub fn preview_cached()->Result<Vec<Preview>>{
+    preview_rows(backup_rows(&cached()?.context("尚未暫存 UWP Loopback 備份")?)?)
+}
+fn preview_rows(rows:Vec<Identity>)->Result<Vec<Preview>>{
     check_login()?;
-    let rows=read_backup(path)?;
     let (installed,active)=(native::installed()?,native::enabled()?);
     Ok(rows.into_iter().enumerate().map(|(i,id)|{
         let key=id.key();let found=local_match(&id,&installed);
@@ -179,7 +245,13 @@ pub fn elevated_apply(request:&Path,report:&Path)->i32{
     if write_json(report,&result).is_err(){4}else{code}
 }
 pub fn restore_selected(path:&Path,selected:&[String])->Result<ApplyResult>{
-    let saved:BTreeMap<_,_>=read_backup(path)?.into_iter().filter(|r|!r.key().is_empty()).map(|r|(r.key(),r)).collect();
+    restore_rows(read_backup(path)?,selected)
+}
+pub fn restore_cached(selected:&[String])->Result<ApplyResult>{
+    restore_rows(backup_rows(&cached()?.context("尚未暫存 UWP Loopback 備份")?)?,selected)
+}
+fn restore_rows(entries:Vec<Identity>,selected:&[String])->Result<ApplyResult>{
+    let saved:BTreeMap<_,_>=entries.into_iter().filter(|r|!r.key().is_empty()).map(|r|(r.key(),r)).collect();
     let mut seen=BTreeSet::new();let mut rows=Vec::new();
     for key in selected{
         ensure!(seen.insert(key),"重複選取 App 身分");
@@ -198,6 +270,26 @@ pub fn restore_selected(path:&Path,selected:&[String])->Result<ApplyResult>{
 #[cfg(test)]
 mod tests{
     use super::*;
+    #[test]
+    fn cached_snapshot_is_portable_and_validated()->Result<()>{
+        let snapshot=json!({"Schema":2,"Type":TYPE,"ExportedAt":"2026-12-11T00:00:00Z","UnresolvedCount":1,
+            "Exemptions":[{"AppContainerName":"App","PackageFamilyName":"Family","SID":"S-1-15-2-1"}]});
+        let mut config=serde_json::Map::new();
+        assert!(cached_from(&config)?.is_none());
+        put_cached(&mut config,&snapshot)?;
+        let cached=cached_from(&config)?.unwrap();
+        assert!(!cached.to_string().contains("S-1-15"));
+        assert_eq!(snapshot_status(&cached)?.recognized,1);
+        assert_eq!(snapshot_status(&cached)?.unresolved,1);
+        let before=config.clone();
+        let mut bad=snapshot.clone();bad["Exemptions"]=json!([{"AppContainerName":"App"}]);
+        assert!(put_cached(&mut config,&bad).is_err());assert_eq!(config,before);
+        let mut duplicate=snapshot.clone();duplicate["Exemptions"]=json!([snapshot["Exemptions"][0],snapshot["Exemptions"][0]]);
+        assert!(canonical_snapshot(&duplicate).is_err());
+        let mut empty=snapshot;empty["Exemptions"]=json!([]);
+        assert_eq!(snapshot_status(&canonical_snapshot(&empty)?)?.recognized,0);
+        Ok(())
+    }
     #[test]
     fn portable_identity_not_source_sid()->Result<()>{
         let rows=parse_rows(&json!([{"SID":"S-1-15-2-1","AppContainerName":"App","PackageFamilyName":"Family"}]),1)?;

@@ -88,7 +88,7 @@ function unlockBackup(){
 $("backup-import").onclick=()=>work(async()=>{
   $("settings-dialog").close();
   const path=await invoke("pick_path",{kind:"json-open",initial:""});
-  if(!path||!await confirmAction("匯入設定","將取代已儲存設定與來源。未包含的帳密保留；既有排程不會重新安裝，但下次 MRS 執行會使用匯入的 URL、路徑及備援 EXE。請只匯入可信任的檔案。"))return;
+  if(!path||!await confirmAction("匯入設定","將取代已儲存設定與來源。未包含的帳密及 UWP 暫存保留；若有 UWP 備份只更新暫存，請至防火牆頁預覽／還原。既有排程不會重新安裝，但下次 MRS 執行會使用匯入的 URL、路徑及備援 EXE。請只匯入可信任的檔案。"))return;
   const encrypted=await invoke("settings_encrypted",{path});
   const password=encrypted?await unlockBackup():"";
   if(password===null)return;

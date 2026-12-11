@@ -44,8 +44,9 @@
 </div></section>
 <section id="uwp" class="page" hidden>
 <h2>UWP Loopback 豁免</h2><p class="muted">僅備份已勾選的 AppContainer 身分，不是完整 Windows 防火牆規則。還原時重新比對本機 SID，保留既有豁免。</p>
-<div class="actions"><button id="uwp-backup">備份已勾選項目</button><button id="uwp-preview">預覽／選擇還原</button></div>
-<p id="uwp-status" role="status" class="muted">備份優先使用目前使用者權限；必要時才要求 UAC。還原需要目前登入帳號的管理員權限。</p>
+<div class="actions"><button id="uwp-refresh">重新整理</button><button id="uwp-backup">單獨匯出 JSON</button><button id="uwp-preview-cache" disabled>預覽／還原暫存</button><button id="uwp-preview">從 JSON 還原</button></div>
+<p id="uwp-cache-status" role="status" class="muted">讀取暫存中</p>
+<p id="uwp-status" role="status" class="muted">重新整理讀取目前勾選項目；匯出沿用暫存，首次無暫存時會讀取。備份優先使用目前使用者權限；必要時才要求 UAC。還原需要目前登入帳號的管理員權限。</p>
 </section>
 <section id="licenses" class="page" hidden><h2>第三方授權聲明</h2><p class="muted">本次 Windows 建置的第三方套件及授權原文。</p><pre id="license-text" tabindex="0">選擇此頁時載入</pre></section>
 <section class="log-panel"><div class="toolbar"><h3>Log</h3><button id="clear-log">清除</button></div><pre id="log" role="log" aria-live="polite"></pre></section>
@@ -78,6 +79,7 @@
 <p class="muted">名稱前綴決定合併分類：security / privacy / ads。IPv4 歸 security。</p>
 <div class="actions dialog-actions"><button type="submit" class="primary">確定</button><button type="button" id="source-close">取消</button></div></form></dialog>
 <dialog id="settings-dialog"><h2>設定匯入／匯出</h2><p class="muted">匯出已儲存的 MRS 來源、VPN、Controller、DNS / TLS 與排程設定。未勾選的帳密不會匯出。</p>
+<p id="backup-uwp-status" class="muted">讀取 UWP 暫存中</p>
 <label><input id="backup-accounts" type="checkbox"> 包含 PIA／Surfshark 已記憶帳密</label><br>
 <label><input id="backup-controller" type="checkbox"> 包含 Controller Secret</label><br>
 <label><input id="backup-encrypted" type="checkbox"> 使用密碼加密整份 JSON</label>

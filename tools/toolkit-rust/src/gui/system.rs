@@ -33,14 +33,22 @@ pub(super) async fn doh_trust(root:PathBuf)->Reply<String>{
     blocking(move||doh::trust_ca_for_current_user(&root)).await
 }
 #[tauri::command]
-pub(super) async fn uwp_backup(path:PathBuf)->Reply<uwp::BackupResult>{
-    blocking(move||uwp::backup(&path)).await
+pub(super) async fn uwp_backup(path:PathBuf)->Reply<uwp::CacheStatus>{
+    blocking(move||uwp::export_cached(&path)).await
 }
 #[tauri::command]
-pub(super) async fn uwp_preview(path:PathBuf)->Reply<Vec<uwp::Preview>>{
-    blocking(move||uwp::restore_preview(&path)).await
+pub(super) async fn uwp_cache_status()->Reply<Option<uwp::CacheStatus>>{
+    blocking(uwp::cache_status).await
 }
 #[tauri::command]
-pub(super) async fn uwp_restore(path:PathBuf,selected:Vec<String>)->Reply<uwp::ApplyResult>{
-    blocking(move||uwp::restore_selected(&path,&selected)).await
+pub(super) async fn uwp_refresh()->Reply<uwp::CacheStatus>{
+    blocking(uwp::refresh_cache).await
+}
+#[tauri::command]
+pub(super) async fn uwp_preview(path:Option<PathBuf>)->Reply<Vec<uwp::Preview>>{
+    blocking(move||match path{Some(path)=>uwp::restore_preview(&path),None=>uwp::preview_cached()}).await
+}
+#[tauri::command]
+pub(super) async fn uwp_restore(path:Option<PathBuf>,selected:Vec<String>)->Reply<uwp::ApplyResult>{
+    blocking(move||match path{Some(path)=>uwp::restore_selected(&path,&selected),None=>uwp::restore_cached(&selected)}).await
 }
