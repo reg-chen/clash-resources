@@ -52,7 +52,9 @@ async function refreshSchedule(){
     const rows=await invoke("schedule_status");
     const name=task==="mrs"?"Clash Local MRS Refresh":"Clash WARP Refresh";
     const row=rows.find(x=>x.name===name);
-    $("schedule-status").textContent=!row?.installed?"尚未安裝":("已安裝 · "+(["未知","停用","排隊中","就緒","執行中"][row.state]??row.state)+" · Last result: "+(row.last_result??"—"));
+    const status=$("schedule-status");
+    status.textContent=!row?.installed?"尚未安裝":("已安裝 · "+(["未知","停用","排隊中","就緒","執行中"][row.state]??row.state)+" · Last result: "+(row.last_result??"—")+"\n"+(row.executable_matches?"排程 EXE 與目前版本一致":"排程 EXE 路徑或內容不同，請更新"));
+    status.title=row?.action_path??"";
   }catch(e){$("schedule-status").textContent="狀態查詢失敗："+e}
 }
 async function openSchedule(kind){
@@ -100,6 +102,7 @@ document.querySelectorAll("[data-schedule]").forEach(b=>b.onclick=()=>openSchedu
 document.querySelectorAll("[data-tab]").forEach(b=>b.onclick=()=>{
   document.querySelectorAll("[data-tab]").forEach(x=>x.classList.toggle("selected",x===b));
   document.querySelectorAll(".page").forEach(x=>x.hidden=x.id!==b.dataset.tab);
+  document.querySelector(".log-panel").hidden=b.dataset.tab==="licenses";
   if(b.dataset.tab==="licenses"&&!$("license-text").dataset.loaded){invoke("license_notices").then(value=>{$("license-text").textContent=value;$("license-text").dataset.loaded="true"}).catch(e=>{$("license-text").textContent=String(e)})}
 });
 $("select-all").onclick=()=>$("sources").querySelectorAll("input").forEach(x=>x.checked=true);

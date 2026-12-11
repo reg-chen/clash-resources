@@ -23,10 +23,11 @@ try {
             try { $task = $folder.GetTask($taskName) }
             catch {
                 if ($_.Exception.HResult -ne -2147024894 -and $_.Exception.Message -notmatch '0x80070002') { throw }
-                $result += [pscustomobject]@{name=$taskName; installed=$false; enabled=$false; state=0; last_result=$null}
+                $result += [pscustomobject]@{name=$taskName; installed=$false; enabled=$false; state=0; last_result=$null; action_path=$null}
                 continue
             }
-            $result += [pscustomobject]@{name=$taskName; installed=$true; enabled=[bool]$task.Enabled; state=[int]$task.State; last_result=[long]$task.LastTaskResult}
+            $registeredPath = if ($task.Definition.Actions.Count -eq 1) { [string]$task.Definition.Actions.Item(1).Path } else { $null }
+            $result += [pscustomobject]@{name=$taskName; installed=$true; enabled=[bool]$task.Enabled; state=[int]$task.State; last_result=[long]$task.LastTaskResult; action_path=$registeredPath}
         }
         ConvertTo-Json -InputObject $result -Compress
         return
@@ -66,24 +67,4 @@ try {
         }
         Write-Output 'Removed'
         return
-    }
-    if (!(Test-Path -LiteralPath $source -PathType Leaf)) { throw 'Toolkit executable missing' }
-    [void][IO.Directory]::CreateDirectory($directory)
-    $sourceHash = (Get-FileHash -LiteralPath $source -Algorithm SHA256).Hash
-    $same = (Test-Path -LiteralPath $exe -PathType Leaf) -and
-            ((Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash -eq $sourceHash)
-    if (!$same) {
-        $stage = Join-Path $directory ([Guid]::NewGuid().ToString() + '.new')
-        [IO.File]::Copy($source, $stage, $false)
-        if ((Get-FileHash -LiteralPath $stage -Algorithm SHA256).Hash -ne $sourceHash) {
-            throw 'Copied Toolkit SHA256 mismatch'
-        }
-        if ([IO.File]::Exists($exe)) {
-            $backup = Join-Path $directory ([Guid]::NewGuid().ToString() + '.bak')
-            [IO.File]::Replace($stage, $exe, $backup)
-        } else {
-            [IO.File]::Move($stage, $exe)
-        }
-        $changed = $true
-        $stage = $null
     }

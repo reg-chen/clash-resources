@@ -6,6 +6,7 @@ use std::{ffi::{OsStr,OsString},path::PathBuf,time::Duration};
 use crate::{logging,windows::powershell};
 
 const PREFIX:&str=include_str!("prefix.ps1");
+const EXECUTABLE:&str=include_str!("executable.ps1");
 const COMMON:&str=include_str!("common.ps1");
 const SUFFIX:&str=include_str!("suffix.ps1");
 const MRS:&str=include_str!("mrs.ps1");
@@ -19,7 +20,7 @@ impl Task{
         match self{Self::Mrs=>"Clash Local MRS Refresh",Self::Warp=>"Clash WARP Refresh"}
     }
     fn script(self)->String{
-        [PREFIX,COMMON,match self{Self::Mrs=>MRS,Self::Warp=>WARP},SUFFIX].join("\n")
+        [PREFIX,EXECUTABLE,COMMON,match self{Self::Mrs=>MRS,Self::Warp=>WARP},SUFFIX].join("\n")
     }
 }
 
@@ -95,7 +96,17 @@ pub fn install(schedule:&Schedule)->Result<String>{
     // The running portable artifact can have any filename. The installed
     // scheduler copy retains the stable name, and SHA256 is checked by COM adapter.
     ensure!(cfg!(feature="gui") && !cfg!(debug_assertions),"請使用 Actions 提供的完整 Toolkit EXE 安裝排程（非 Debug/Core 測試版本）。");
-    invoke(schedule.task(),"install",parameters)
+    let expected=scheduler_executable()?;
+    let source=std::env::current_exe()?;
+    let report=invoke(schedule.task(),"install",parameters)?;
+    #[derive(Deserialize)]
+    struct Installed{path:PathBuf,sha256:String,updated:bool}
+    let installed:Installed=serde_json::from_str(&report).context("排程已返回，但無法核對安裝結果")?;
+    ensure!(dunce::canonicalize(&installed.path)?==dunce::canonicalize(&expected)?,"排程安裝位置不符");
+    let source_hash=crate::mrs::provenance::file_digest(&source)?;
+    let target_hash=crate::mrs::provenance::file_digest(&expected)?;
+    ensure!(source_hash==target_hash && target_hash.eq_ignore_ascii_case(&installed.sha256),"排程 EXE 未更新：SHA256 不符");
+    Ok(format!("{}\n{}\nSHA256: {}",if installed.updated{"排程已安裝／更新，EXE 已替換"}else{"排程已安裝／更新，EXE 內容相同"},expected.display(),target_hash))
 }
 
 pub fn remove(task:Task)->Result<String>{
@@ -111,10 +122,25 @@ pub struct TaskStatus{
     /// 3 ready, 4 running.
     pub state:u32,
     pub last_result:Option<i64>,
+    pub action_path:Option<String>,
+    #[serde(default)] pub executable_matches:Option<bool>,
 }
 pub fn status()->Result<Vec<TaskStatus>>{
     let result=invoke(Task::Mrs,"status",Vec::new())?;
-    Ok(serde_json::from_str(&result).context("Invalid Task Scheduler response")?)
+    let mut rows:Vec<TaskStatus>=serde_json::from_str(&result).context("Invalid Task Scheduler response")?;
+    let source_hash=crate::mrs::provenance::file_digest(&std::env::current_exe()?)?;
+    let expected=scheduler_executable()?;
+    let expected_canonical=dunce::canonicalize(&expected).ok();
+    for row in &mut rows{
+        if row.installed{
+            row.executable_matches=Some(row.action_path.as_deref().is_some_and(|path|{
+                let path=std::path::Path::new(path);
+                expected_canonical.as_ref().is_some_and(|expected|dunce::canonicalize(path).is_ok_and(|actual|&actual==expected))
+                    && crate::mrs::provenance::file_digest(path).is_ok_and(|hash|hash==source_hash)
+            }));
+        }
+    }
+    Ok(rows)
 }
 
 #[cfg(test)]
@@ -141,6 +167,30 @@ mod tests{
         assert!(Task::Mrs.script().contains("AddMinutes(32)"));
         assert!(Task::Mrs.script().contains("AddMinutes(20)"));
         assert!(Task::Warp.script().contains("@(5,10,15,20,25,30)"));
+        Ok(())
+    }
+    #[cfg(windows)]
+    #[test]
+    fn actual_executable_replacement_and_idempotence()->Result<()>{
+        let d=tempfile::tempdir()?;
+        let source=d.path().join("renamed download.exe");
+        let target=d.path().join("scheduler").join("VPN-Network-Toolkit.exe");
+        std::fs::create_dir_all(target.parent().unwrap())?;
+        std::fs::write(&source,b"new native toolkit")?;
+        std::fs::write(&target,b"old python toolkit")?;
+        let script=format!(r#"$ErrorActionPreference='Stop'
+$source=$env:TOOLKIT_TEST_SOURCE
+$exe=$env:TOOLKIT_TEST_TARGET
+$directory=Split-Path -Parent $exe
+$stage=$null; $backup=$null; $changed=$false
+{EXECUTABLE}
+if ($backup) {{ [IO.File]::Delete($backup) }}
+if ($same) {{ 'same' }} else {{ 'updated' }}"#);
+        let vars=[var("TOOLKIT_TEST_SOURCE",&source),var("TOOLKIT_TEST_TARGET",&target)];
+        assert_eq!(powershell::run(&script,&vars,Duration::from_secs(30))?,"updated");
+        assert_eq!(std::fs::read(&target)?,std::fs::read(&source)?);
+        assert_eq!(powershell::run(&script,&vars,Duration::from_secs(30))?,"same");
+        assert_eq!(std::fs::read_dir(target.parent().unwrap())?.count(),1);
         Ok(())
     }
     #[cfg(windows)]
