@@ -12,6 +12,8 @@ function setLogVisible(visible){
   const toggle=$("log-toggle");
   toggle.setAttribute("aria-expanded",String(visible));
   toggle.classList.toggle("selected",visible);
+  toggle.title=visible?"隱藏 Log":"顯示 Log";
+  toggle.setAttribute("aria-label",toggle.title);
   if(visible){
     const node=$("log");node.scrollTop=node.scrollHeight;
   }
