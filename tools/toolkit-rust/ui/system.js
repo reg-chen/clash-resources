@@ -30,7 +30,7 @@ async function initSystem(data){
   await updateDohPreview();
   await readUwpCache();
   resetUwpList();
-  if(!$("uwp").hidden)await openUwpPreview(null,"compare");
+  if(!$("uwp").hidden){try{await openUwpPreview(null,"compare")}catch(error){log("ERROR",String(error))}}
 }
 $("doh-generate").onclick=()=>work(async()=>{
   clearTimeout(previewTimer);++previewSequence;generatedCA=null;$("doh-yaml").value="";
