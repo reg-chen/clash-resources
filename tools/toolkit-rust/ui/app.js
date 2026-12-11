@@ -18,23 +18,42 @@ function setLogVisible(visible){
     const node=$("log");node.scrollTop=node.scrollHeight;
   }
 }
-// Geometry is independent of the operation lock; logging remains available
-// while a build or restore is running. Serialize toggle/resize requests.
+// Keep the main shell at its pre-toggle width while native resizing catches
+// up. Reveal/clip the sidebar at the right edge instead of squeezing the
+// main layout once before the resize and again afterwards.
 let logLayoutPending=false,logResizeTimer;
-async function syncLogLayout(visible){
+function waitForViewport(target){
+  return new Promise(resolve=>{
+    let timer,frame;
+    const finish=()=>{clearTimeout(timer);cancelAnimationFrame(frame);resolve();};
+    const check=()=>{if(Math.abs(window.innerWidth-target)<=2)finish();else frame=requestAnimationFrame(check);};
+    timer=setTimeout(finish,350);
+    frame=requestAnimationFrame(check);
+  });
+}
+async function syncLogLayout(visible,change=false){
   if(logLayoutPending)return;
   logLayoutPending=true;
-  try{await invoke("log_layout",{visible});}
-  catch(error){log("WARN","Log 視窗配置："+error);}
-  finally{logLayoutPending=false;}
+  clearTimeout(logResizeTimer);
+  const shell=document.querySelector(".main-shell");
+  const before=window.innerWidth;
+  const width=shell.getBoundingClientRect().width;
+  shell.style.flex="0 0 "+width+"px";
+  if(change&&visible)setLogVisible(true);
+  try{
+    const delta=await invoke("log_layout",{visible});
+    if(Number.isFinite(delta)&&Math.abs(delta)>0.5)await waitForViewport(before+delta);
+  }catch(error){log("WARN","Log 視窗配置："+error);}
+  finally{
+    if(change&&!visible)setLogVisible(false);
+    shell.style.removeProperty("flex");
+    if(visible){const node=$("log");node.scrollTop=node.scrollHeight;}
+    logLayoutPending=false;
+  }
 }
-$("log-toggle").onclick=async()=>{
-  if(logLayoutPending)return;
-  const visible=$("log-panel").hidden;
-  setLogVisible(visible);
-  await syncLogLayout(visible);
-};
+$("log-toggle").onclick=()=>syncLogLayout($("log-panel").hidden,true);
 window.addEventListener("resize",()=>{
+  if(logLayoutPending)return;
   clearTimeout(logResizeTimer);
   logResizeTimer=setTimeout(()=>syncLogLayout(!$("log-panel").hidden),180);
 });
@@ -232,6 +251,15 @@ $("controller-form").onsubmit=e=>{e.preventDefault();work(async()=>{
   await invoke("save_controller",{form:{mrs:$("controller-mrs").checked,warp:$("controller-warp").checked,url:$("controller-url").value,secret:secretEdited?$("controller-secret").value:null}});
   $("controller-dialog").close();log("controller","設定已儲存");
 })};
+// A hidden WebView may throttle animation frames; bound the paint barrier.
+function firstPaint(){
+  return new Promise(resolve=>{
+    let first,second,timer;
+    const finish=()=>{clearTimeout(timer);cancelAnimationFrame(first);cancelAnimationFrame(second);resolve();};
+    timer=setTimeout(finish,180);
+    first=requestAnimationFrame(()=>{second=requestAnimationFrame(finish);});
+  });
+}
 window.addEventListener('DOMContentLoaded',async()=>{
   setBusy(true);
   try{
@@ -246,7 +274,13 @@ window.addEventListener('DOMContentLoaded',async()=>{
     for(const account of Object.values(sessionCredentials))if(account.warning)log("WARN",account.warning);
     if(typeof initSystem==="function")await initSystem(state.doh);
     setBusy(false);
-  }catch(error){log("ERROR",String(error));$("app-status").textContent="初始化失敗"}
+  }catch(error){
+    log("ERROR",String(error));$("app-status").textContent="初始化失敗";
+    setLogVisible(true);
+  }finally{
+    await firstPaint();
+    try{await invoke("reveal_window");}catch(error){log("ERROR",String(error));}
+  }
 });
 $("controller-dialog").addEventListener("cancel",e=>{if(busy)e.preventDefault()});
 

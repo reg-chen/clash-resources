@@ -6,7 +6,7 @@ use anyhow::{Context,Result,ensure};
 use serde::{Deserialize,Serialize};
 use serde_json::{json,Map,Value};
 use std::{path::PathBuf,sync::Mutex};
-use tauri::{AppHandle,Emitter};
+use tauri::{AppHandle,Emitter,Manager};
 use vpn_network_toolkit_core::{mrs,scheduler,settings,credentials,windows::dialogs};
 static MUTATION:Mutex<()>=Mutex::new(());
 type Reply<T>=std::result::Result<T,String>;
@@ -195,8 +195,17 @@ fn license_notices()->&'static str{
 }
 pub fn run()->Result<()>{
     tauri::Builder::default()
-        .invoke_handler(tauri::generate_handler![initial_state,mrs_takeover,save_mrs,build_mrs,schedule_install,schedule_remove,schedule_status,provider::generate_provider,provider::save_provider,provider::load_accounts,provider::forget_account,export_settings,settings_encrypted,import_settings,export_sources,import_sources,pick_path,controller_settings,save_controller,system::doh_preview,system::doh_generate,system::doh_trust,system::uwp_backup,system::uwp_cache_status,system::uwp_refresh,system::uwp_preview,system::uwp_restore,system::uwp_compare,system::uwp_remove_cache,system::uwp_remove_current,appearance::log_layout,appearance::apply_theme,appearance::save_theme,license_notices])
+        .setup(|app|{
+            if let Some(window)=app.get_webview_window("main"){appearance::prepare_window(window);}
+            Ok(())
+        })
+        .invoke_handler(tauri::generate_handler![initial_state,mrs_takeover,save_mrs,build_mrs,schedule_install,schedule_remove,schedule_status,provider::generate_provider,provider::save_provider,provider::load_accounts,provider::forget_account,export_settings,settings_encrypted,import_settings,export_sources,import_sources,pick_path,controller_settings,save_controller,system::doh_preview,system::doh_generate,system::doh_trust,system::uwp_backup,system::uwp_cache_status,system::uwp_refresh,system::uwp_preview,system::uwp_restore,system::uwp_compare,system::uwp_remove_cache,system::uwp_remove_current,appearance::log_layout,appearance::apply_theme,appearance::save_theme,appearance::reveal_window,license_notices])
         .on_window_event(|window,event|{
+            if let tauri::WindowEvent::ThemeChanged(theme)=event{
+                if let Some(webview)=window.get_webview_window(window.label()){
+                    let _=appearance::backdrop(&webview,*theme);
+                }
+            }
             if let tauri::WindowEvent::CloseRequested{api,..}=event{
                 if MUTATION.try_lock().is_err(){
                     api.prevent_close();
