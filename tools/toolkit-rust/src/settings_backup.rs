@@ -137,7 +137,8 @@ pub fn export_settings(path:&Path,include_accounts:bool,include_controller:bool,
     match password {Some(p)=>write(path,&seal(&payload,p)?),None=>write(path,&payload)}
 }
 pub fn encrypted(path:&Path)->Result<bool>{let v=read(path)?;check(&v,KIND)?;Ok(v.get("encryption").is_some())}
-pub fn import_settings(path:&Path,password:&str)->Result<()>{
+/// Return whether this backup actually supplied a UWP snapshot, not whether a prior cache exists.
+pub fn import_settings(path:&Path,password:&str)->Result<bool>{
     let payload=open(read(path)?,password)?;
     ensure!(payload.get("encryption").is_none(),"Nested encrypted backup");
     let mut p=portable_profile(payload["profile"].as_object().context("Missing MRS profile")?)?;
@@ -146,7 +147,7 @@ pub fn import_settings(path:&Path,password:&str)->Result<()>{
     let config_path=settings::settings_path()?;
     let old_profile=settings::load_profile(&profile_path)?;
     let old_config=settings::load_settings()?;
-    merge_uwp_snapshot(&mut config,&old_config,payload.get("uwp_backup"))?;
+    let imported_uwp=merge_uwp_snapshot(&mut config,&old_config,payload.get("uwp_backup"))?;
     // Never import machine-specific takeover consent. Preserve only existing consent for the same directory.
     if p.get("directory")==old_profile.get("directory") {
         if let Some(v)=old_profile.get("takeover_root"){p.insert("takeover_root".into(),v.clone());}
@@ -175,17 +176,19 @@ pub fn import_settings(path:&Path,password:&str)->Result<()>{
         rollback.context("設定匯入失敗，且無法回復原設定")?;
         return Err(error);
     }
-    Ok(())
+    Ok(imported_uwp)
 }
 /// Missing optional UWP field (including old schema-1 settings backups)
 /// preserves the previous cache. Importing never calls native restore APIs.
-fn merge_uwp_snapshot(config:&mut Map<String,Value>,old:&Map<String,Value>,snapshot:Option<&Value>)->Result<()>{
+fn merge_uwp_snapshot(config:&mut Map<String,Value>,old:&Map<String,Value>,snapshot:Option<&Value>)->Result<bool>{
     if let Some(value)=snapshot {
         crate::windows::uwp::put_cached(config,value)?;
-    }else if let Some(value)=old.get("uwp_backup"){
+        return Ok(true);
+    }
+    if let Some(value)=old.get("uwp_backup"){
         crate::windows::uwp::put_cached(config,value)?;
     }
-    Ok(())
+    Ok(false)
 }
 pub fn export_sources(path:&Path,sources:&Value)->Result<()>{
     write(path,&json!({"kind":SOURCES,"schema_version":1,"sources":source::profile_definitions(sources)?}))
@@ -205,10 +208,10 @@ mod tests {
         let old_snapshot=json!({"Type":"UWP-LoopbackExemptions","Schema":2,"ExportedAt":"2026-12-11T00:00:00Z","UnresolvedCount":0,
             "Exemptions":[{"AppContainerName":"app","PackageFamilyName":"family"}]});
         let mut old=Map::new();crate::windows::uwp::put_cached(&mut old,&old_snapshot)?;
-        let mut target=Map::new();merge_uwp_snapshot(&mut target,&old,None)?;
+        let mut target=Map::new();assert!(!merge_uwp_snapshot(&mut target,&old,None)?);
         assert_eq!(target,old);
         let new_snapshot=json!({"Type":"UWP-LoopbackExemptions","Schema":2,"ExportedAt":"2026-12-11T01:00:00Z","UnresolvedCount":0,"Exemptions":[]});
-        merge_uwp_snapshot(&mut target,&old,Some(&new_snapshot))?;
+        assert!(merge_uwp_snapshot(&mut target,&old,Some(&new_snapshot))?);
         assert_eq!(crate::windows::uwp::cached_from(&target)?.unwrap()["Exemptions"],json!([]));
         let payload=json!({"kind":KIND,"schema_version":1,"uwp_backup":crate::windows::uwp::cached_from(&target)?});
         assert_eq!(open(seal(&payload,"test")?,"test")?,payload);

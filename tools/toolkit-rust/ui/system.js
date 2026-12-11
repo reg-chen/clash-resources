@@ -1,5 +1,5 @@
 "use strict";
-let generatedCA=null,previewSequence=0,uwpPath=null,uwpPreviewOpen=false,uwpCache=null;
+let generatedCA=null,previewSequence=0,uwpPath=null,uwpPreviewOpen=false,uwpCache=null,uwpPreviewMode="restore";
 function refreshSystemControls(){
   $("doh-trust").disabled=busy||!generatedCA;
   for(const id of ["doh-yaml","doh-url","doh-hosts"]){
@@ -81,12 +81,21 @@ $("uwp-backup").onclick=()=>work(async()=>{
 function updateUwpCount(){
   const rows=$("uwp-rows").querySelectorAll("input");
   const selected=[...rows].filter(x=>x.checked&&x.dataset.available==="true").length;
-  $("uwp-count").textContent="已選 "+selected+" / "+rows.length;
-  $("uwp-apply").disabled=busy||selected===0;
+  if(uwpPreviewMode==="restore")$("uwp-count").textContent="已選 "+selected+" / "+rows.length;
+  $("uwp-apply").disabled=busy||selected===0||uwpPreviewMode!=="restore";
 }
-async function openUwpPreview(path){
+async function openUwpPreview(path,mode="restore"){
   const rows=await invoke("uwp_preview",{path});
-  uwpPath=path;uwpPreviewOpen=true;$("uwp-rows").replaceChildren();
+  uwpPath=path;uwpPreviewOpen=true;uwpPreviewMode=mode;$("uwp-rows").replaceChildren();
+  const compare=mode==="compare";
+  $("uwp-dialog-title").textContent=compare?"比對 UWP Loopback 豁免":"選擇 UWP Loopback 還原項目";
+  $("uwp-dialog-hint").textContent=compare?"僅顯示與本機防火牆的比對結果，不修改任何豁免。":"只能選擇目前已安裝且尚未豁免的 App。";
+  for(const id of ["uwp-all","uwp-none","uwp-apply"])$(id).hidden=compare;
+  $("uwp-close").textContent=compare?"關閉":"取消";
+  if(compare){
+    const count=status=>rows.filter(row=>row.Status===status).length;
+    $("uwp-count").textContent="可新增 "+count("available")+"／已存在 "+count("existing")+"／未安裝或無法比對 "+count("missing");
+  }
   for(const row of rows){
     const label=document.createElement("label"),box=document.createElement("input"),description=document.createElement("span");
     box.type="checkbox";box.value=row.Key;
@@ -95,7 +104,9 @@ async function openUwpPreview(path){
     box.addEventListener("change",updateUwpCount);
     const name=document.createElement("strong");name.textContent=row.DisplayName||row.AppContainerName||"無法辨識";
     const detail=document.createElement("small");detail.textContent=(row.PackageFamilyName||row.AppContainerName||"")+" · "+({available:"可還原",existing:"已存在",missing:"未安裝／無法比對"}[row.Status]??row.Status);
-    description.append(name,detail);label.append(box,description);$("uwp-rows").append(label);
+    description.append(name,detail);
+    if(!compare)label.append(box);
+    label.append(description);$("uwp-rows").append(label);
   }
   $("uwp-dialog").showModal();updateUwpCount();
 }
@@ -111,7 +122,7 @@ $("uwp-dialog").addEventListener("cancel",e=>{if(busy)e.preventDefault()});
 $("uwp-dialog").addEventListener("close",()=>{uwpPath=null;uwpPreviewOpen=false;$("uwp-rows").replaceChildren()});
 $("uwp-apply").onclick=()=>work(async()=>{
   const selected=[...$("uwp-rows").querySelectorAll("input:checked")].filter(x=>x.dataset.available==="true").map(x=>x.value);
-  if(!uwpPreviewOpen||!selected.length)return;
+  if(!uwpPreviewOpen||uwpPreviewMode!=="restore"||!selected.length)return;
   if(!await confirmAction("確認還原 UWP Loopback","將為 "+selected.length+" 個 App 新增豁免。保留其他 App 設定，並要求目前登入帳號的管理員授權。"))return;
   const result=await invoke("uwp_restore",{path:uwpPath,selected});
   const status="新增 "+result.Added+"／已存在 "+result.Existing+"／未安裝略過 "+result.MissingPackage;

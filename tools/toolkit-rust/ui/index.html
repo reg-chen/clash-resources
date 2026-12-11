@@ -66,8 +66,8 @@
 <label><input id="controller-mrs" type="checkbox"> MRS 建置後通知</label><br><label><input id="controller-warp" type="checkbox"> WARP 生成後通知</label>
 <div class="form-grid"><label for="controller-url">Controller URL</label><input id="controller-url" required><label for="controller-secret">Secret（選填）</label><div class="actions"><input id="controller-secret" type="password" autocomplete="off"><label class="nowrap"><input id="controller-reveal" type="checkbox"> 顯示</label></div></div>
 <p class="muted" id="controller-warning"></p><div class="actions dialog-actions"><button type="submit" class="primary">儲存設定</button><button type="button" id="controller-close">取消</button></div></form></dialog>
-<dialog id="uwp-dialog"><h2>選擇 UWP Loopback 還原項目</h2>
-<p class="muted">只能選擇目前已安裝且尚未豁免的 App。</p>
+<dialog id="uwp-dialog"><h2 id="uwp-dialog-title">選擇 UWP Loopback 還原項目</h2>
+<p id="uwp-dialog-hint" class="muted">只能選擇目前已安裝且尚未豁免的 App。</p>
 <div class="toolbar"><h3 id="uwp-count"></h3><button id="uwp-all">全選可還原項目</button><button id="uwp-none">清除</button></div>
 <div id="uwp-rows"></div>
 <div class="actions dialog-actions"><button class="primary" id="uwp-apply">還原所選項目</button><button id="uwp-close">取消</button></div>
@@ -86,4 +86,8 @@
 <div id="backup-password-fields" class="form-grid" hidden><label for="backup-password">備份密碼</label><input id="backup-password" type="password" autocomplete="new-password"><label for="backup-repeat">確認密碼</label><input id="backup-repeat" type="password" autocomplete="new-password"></div>
 <div class="actions dialog-actions"><button id="backup-export" class="primary">匯出 JSON</button><button id="backup-import">匯入 JSON</button><button id="backup-close">關閉</button></div></dialog>
 <dialog id="backup-unlock-dialog"><form id="backup-unlock-form"><h2>解密設定備份</h2><label for="backup-unlock">備份密碼</label><input id="backup-unlock" type="password" autocomplete="off" required><div class="actions dialog-actions"><button type="submit" class="primary">解密並匯入</button><button type="button" id="backup-unlock-close">取消</button></div></form></dialog>
+<dialog id="uwp-import-dialog"><h2>UWP Loopback 匯入方式</h2>
+<p class="muted">設定及豁免暫存已匯入。選擇如何處理本機防火牆；未安裝或已存在的項目不會被寫入。</p>
+<div class="actions dialog-actions" style="flex-wrap:wrap"><button id="uwp-import-cache" autofocus>僅暫存</button><button id="uwp-import-compare">比對</button><button id="uwp-import-restore" class="primary">比對後匯入</button></div>
+</dialog>
 </body></html>

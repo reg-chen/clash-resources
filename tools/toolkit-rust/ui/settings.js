@@ -85,19 +85,39 @@ function unlockBackup(){
     dlg.addEventListener("close",()=>{input.value="";resolve(password)},{once:true});dlg.showModal();
   });
 }
+// Settings have already been saved; dismissing this dialog means cache only.
+function chooseUwpImportMode(){
+  return new Promise(resolve=>{
+    const dialog=$("uwp-import-dialog");
+    let mode="cache";
+    for(const choice of ["cache","compare","restore"]){
+      $("uwp-import-"+choice).onclick=()=>{mode=choice;dialog.close()};
+    }
+    dialog.addEventListener("close",()=>resolve(mode),{once:true});
+    dialog.showModal();
+  });
+}
 $("backup-import").onclick=()=>work(async()=>{
   $("settings-dialog").close();
   const path=await invoke("pick_path",{kind:"json-open",initial:""});
-  if(!path||!await confirmAction("匯入設定","將取代已儲存設定與來源。未包含的帳密及 UWP 暫存保留；若有 UWP 備份只更新暫存，請至防火牆頁預覽／還原。既有排程不會重新安裝，但下次 MRS 執行會使用匯入的 URL、路徑及備援 EXE。請只匯入可信任的檔案。"))return;
+  if(!path||!await confirmAction("匯入設定","將取代已儲存設定與來源。未包含的帳密及 UWP 暫存保留；若有 UWP 備份，可在匯入設定後選擇僅暫存、比對或比對後匯入防火牆。既有排程不會重新安裝，但下次 MRS 執行會使用匯入的 URL、路徑及備援 EXE。請只匯入可信任的檔案。"))return;
   const encrypted=await invoke("settings_encrypted",{path});
   const password=encrypted?await unlockBackup():"";
   if(password===null)return;
-  await invoke("import_settings",{path,password});
+  const importedUwp=await invoke("import_settings",{path,password});
+  log("settings","設定已匯入；如需變更排程頻率或 WARP 路徑，請重新安裝／更新排程");
   state=await invoke("initial_state");
   for(const key of Object.keys(sessionCredentials))delete sessionCredentials[key];
   Object.assign(sessionCredentials,await invoke("load_accounts"));
   restoreProvider(["pia","surfshark","warp"].includes(state.provider)?state.provider:"pia");
   $("mrs-dir").value=state.mrs.directory??"";$("mrs-exe").value=state.mrs.mihomo??"";renderSources(state.mrs.sources??[]);
   if(typeof initSystem==="function")await initSystem(state.doh);
-  log("settings","設定已匯入；如需變更排程頻率或 WARP 路徑，請重新安裝／更新排程");
+  if(importedUwp){
+    const mode=await chooseUwpImportMode();
+    if(mode==="cache"){log("uwp","匯入的豁免已暫存，未修改防火牆");return;}
+    // The original preview / selective restore path is shared. A failed
+    // comparison or a cancelled restore does not undo the settings import.
+    try{await openUwpPreview(null,mode==="compare"?"compare":"restore")}
+    catch(error){throw new Error("設定與 UWP 暫存已匯入；防火牆比對失敗："+error);}
+  }
 });

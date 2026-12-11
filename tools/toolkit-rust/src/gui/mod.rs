@@ -166,7 +166,7 @@ async fn settings_encrypted(path:PathBuf)->Reply<bool>{
     blocking(move||vpn_network_toolkit_core::settings_backup::encrypted(&path)).await
 }
 #[tauri::command]
-async fn import_settings(path:PathBuf,password:String)->Reply<()>{
+async fn import_settings(path:PathBuf,password:String)->Reply<bool>{
     blocking(move||{
         let password=zeroize::Zeroizing::new(password);
         vpn_network_toolkit_core::settings_backup::import_settings(&path,&password)
