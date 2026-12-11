@@ -63,6 +63,10 @@ pub fn write_json(path:&Path,data:&Map<String,Value>)->Result<()>{
     temp.persist(path).map_err(|e|e.error)?;
     Ok(())
 }
+pub fn valid_theme(mode:&str)->bool{matches!(mode,"system"|"light"|"dark")}
+pub fn theme(config:&Map<String,Value>)->&str{
+    config.get("theme").and_then(Value::as_str).filter(|s|valid_theme(s)).unwrap_or("system")
+}
 pub fn save_settings(data:&Map<String,Value>)->Result<()>{
     write_json(&settings_path()?,data)
 }

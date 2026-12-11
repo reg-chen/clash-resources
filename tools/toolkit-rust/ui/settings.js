@@ -107,6 +107,7 @@ $("backup-import").onclick=()=>work(async()=>{
   const importedUwp=await invoke("import_settings",{path,password});
   log("settings","設定已匯入；如需變更排程頻率或 WARP 路徑，請重新安裝／更新排程");
   state=await invoke("initial_state");
+  await loadTheme(state.theme);
   for(const key of Object.keys(sessionCredentials))delete sessionCredentials[key];
   Object.assign(sessionCredentials,await invoke("load_accounts"));
   restoreProvider(["pia","surfshark","warp"].includes(state.provider)?state.provider:"pia");

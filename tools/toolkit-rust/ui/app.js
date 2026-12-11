@@ -9,6 +9,7 @@ const log=(scope,message)=>{
 };
 function setLogVisible(visible){
   $("log-panel").hidden=!visible;
+  document.querySelector("main").classList.toggle("log-open",visible);
   const toggle=$("log-toggle");
   toggle.setAttribute("aria-expanded",String(visible));
   toggle.classList.toggle("selected",visible);
@@ -16,10 +17,44 @@ function setLogVisible(visible){
     const node=$("log");node.scrollTop=node.scrollHeight;
   }
 }
-$("log-toggle").onclick=()=>setLogVisible($("log-panel").hidden);
+// Geometry is independent of the operation lock; logging remains available
+// while a build or restore is running. Serialize toggle/resize requests.
+let logLayoutPending=false,logResizeTimer;
+async function syncLogLayout(visible){
+  if(logLayoutPending)return;
+  logLayoutPending=true;
+  try{await invoke("log_layout",{visible});}
+  catch(error){log("WARN","Log 視窗配置："+error);}
+  finally{logLayoutPending=false;}
+}
+$("log-toggle").onclick=async()=>{
+  if(logLayoutPending)return;
+  const visible=$("log-panel").hidden;
+  setLogVisible(visible);
+  await syncLogLayout(visible);
+};
+window.addEventListener("resize",()=>{
+  clearTimeout(logResizeTimer);
+  logResizeTimer=setTimeout(()=>syncLogLayout(!$("log-panel").hidden),180);
+});
+function applyTheme(mode){
+  mode=["system","light","dark"].includes(mode)?mode:"system";
+  document.documentElement.dataset.theme=mode;
+  $("theme-select").value=mode;
+}
+async function loadTheme(mode){
+  applyTheme(mode);
+  try{await invoke("apply_theme",{mode:$("theme-select").value});}
+  catch(error){log("WARN","視窗主題："+error);}
+}
+$("theme-select").onchange=()=>work(async()=>{
+  const mode=$("theme-select").value,previous=state.theme??"system";
+  try{await invoke("save_theme",{mode});state.theme=mode;applyTheme(mode);await invoke("apply_theme",{mode});}
+  catch(error){applyTheme(state.theme??previous);throw error;}
+});
 function setBusy(value){
   busy=value;
-  document.querySelectorAll("main button,nav button,main input,main select,main textarea,header button:not(#log-toggle),dialog#schedule-dialog button,dialog#schedule-dialog input,dialog#schedule-dialog select,dialog#controller-dialog button,dialog#controller-dialog input,dialog#source-dialog button,dialog#source-dialog input,dialog#source-dialog select,dialog#settings-dialog button,dialog#settings-dialog input").forEach(el=>el.disabled=value);
+  document.querySelectorAll("main button,nav button,main input,main select,main textarea,header button:not(#log-toggle),header select,dialog#schedule-dialog button,dialog#schedule-dialog input,dialog#schedule-dialog select,dialog#controller-dialog button,dialog#controller-dialog input,dialog#source-dialog button,dialog#source-dialog input,dialog#source-dialog select,dialog#settings-dialog button,dialog#settings-dialog input").forEach(el=>el.disabled=value);
   $("app-status").textContent=value?"執行中":"就緒";if(!value&&state){refreshProvider();if(typeof refreshSystemControls==="function")refreshSystemControls()}
 }
 async function work(fn){
@@ -192,6 +227,7 @@ window.addEventListener('DOMContentLoaded',async()=>{
   setBusy(true);
   try{
     state=await invoke("initial_state");
+    await loadTheme(state.theme);
     // Event registration uses local capability permissions only.
     await window.__TAURI__.event.listen("toolkit-log",event=>log(event.payload.scope,event.payload.message));
     restoreProvider(["pia","surfshark","warp"].includes(state.provider)?state.provider:"pia");$("mrs-dir").value=state.mrs.directory??"P:\\Clash";$("mrs-exe").value=state.mrs.mihomo??"";

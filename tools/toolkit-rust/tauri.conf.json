@@ -15,8 +15,7 @@
         "height": 720,
         "minWidth": 740,
         "minHeight": 580,
-        "center": true,
-        "theme": "Dark"
+        "center": true
       }
     ],
     "security": {

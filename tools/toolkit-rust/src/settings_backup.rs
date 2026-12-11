@@ -83,7 +83,8 @@ fn portable_profile(profile:&Map<String,Value>)->Result<Map<String,Value>>{
     Ok(p)
 }
 fn portable_settings(config:&Map<String,Value>)->Result<Map<String,Value>>{
-    let mut result=copy_fields(config,&["provider"],&[])?;
+    let mut result=copy_fields(config,&["provider","theme"],&[])?;
+    if let Some(theme)=result.get("theme"){ensure!(theme.as_str().is_some_and(settings::valid_theme),"Invalid theme");}
     if let Some(name)=result.get("provider"){ensure!(name.as_str().is_some_and(|s|NAMES.contains(&s)),"Unknown provider");}
     let mut providers=Map::new();
     if let Some(all)=config.get("providers") {
@@ -147,6 +148,7 @@ pub fn import_settings(path:&Path,password:&str)->Result<bool>{
     let config_path=settings::settings_path()?;
     let old_profile=settings::load_profile(&profile_path)?;
     let old_config=settings::load_settings()?;
+    if !config.contains_key("theme"){config.insert("theme".into(),json!(settings::theme(&old_config)));}
     let imported_uwp=merge_uwp_snapshot(&mut config,&old_config,payload.get("uwp_backup"))?;
     // Never import machine-specific takeover consent. Preserve only existing consent for the same directory.
     if p.get("directory")==old_profile.get("directory") {
@@ -228,6 +230,18 @@ mod tests {
         let mut invalid=complete;invalid["UnresolvedCount"]=json!(0);
         assert!(merge_uwp_snapshot(&mut target,&old,Some(&invalid)).is_err());
         assert_eq!(target,before);
+        Ok(())
+    }
+    #[test]
+    fn portable_theme_is_validated()->Result<()>{
+        let mut config=Map::new();
+        assert_eq!(settings::theme(&config),"system");
+        for mode in ["system","light","dark"]{
+            config.insert("theme".into(),json!(mode));
+            assert_eq!(portable_settings(&config)?["theme"],mode);
+        }
+        config.insert("theme".into(),json!("invalid"));
+        assert!(portable_settings(&config).is_err());
         Ok(())
     }
     #[test]

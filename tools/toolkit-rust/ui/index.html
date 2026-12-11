@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="zh-Hant"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>VPN Network Toolkit</title><link rel="stylesheet" href="style.css"><script src="app.js" defer></script><script src="system.js" defer></script><script src="settings.js" defer></script></head>
 <body>
-<header><strong>VPN Network Toolkit</strong><div class="actions"><button id="settings-open">設定匯入／匯出</button><button id="controller-open">Controller 通知設定</button><button id="log-toggle" type="button" aria-controls="log-panel" aria-expanded="false">Log</button><span id="app-status" role="status">載入中</span></div></header>
+<header><strong>VPN Network Toolkit</strong><div class="actions"><button id="settings-open">設定匯入／匯出</button><button id="controller-open">Controller 通知設定</button><label class="theme-control" for="theme-select"><span>主題</span><select id="theme-select"><option value="system">跟隨系統</option><option value="light">淺色</option><option value="dark">深色</option></select></label><button id="log-toggle" type="button" aria-controls="log-panel" aria-expanded="false">Log</button><span id="app-status" role="status">載入中</span></div></header>
 <nav aria-label="功能"><button data-tab="warp" class="selected">VPN Provider</button><button data-tab="doh">DNS / TLS</button><button data-tab="uwp">Windows 防火牆</button><button data-tab="mrs">MRS 規則</button><button data-tab="licenses">授權聲明</button></nav>
 <main>
 <section id="warp" class="page">
