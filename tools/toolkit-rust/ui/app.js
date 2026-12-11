@@ -9,14 +9,15 @@ const log=(scope,message)=>{
 };
 function setBusy(value){
   busy=value;
-  document.querySelectorAll("main button,nav button,main input,main select,header button,dialog#schedule-dialog button,dialog#schedule-dialog input,dialog#schedule-dialog select,dialog#controller-dialog button,dialog#controller-dialog input").forEach(el=>el.disabled=value);
-  $("app-status").textContent=value?"執行中":"就緒";if(!value&&state)refreshProvider();
+  document.querySelectorAll("main button,nav button,main input,main select,main textarea,header button,dialog#schedule-dialog button,dialog#schedule-dialog input,dialog#schedule-dialog select,dialog#controller-dialog button,dialog#controller-dialog input,dialog#uwp-dialog button,dialog#uwp-dialog input").forEach(el=>el.disabled=value);
+  $("app-status").textContent=value?"執行中":"就緒";if(!value&&state){refreshProvider();if(typeof refreshSystemControls==="function")refreshSystemControls()}
 }
 async function work(fn){
   if(busy)return;
   setBusy(true);
-  try{await fn()}catch(error){log("ERROR",String(error));$("app-status").textContent="操作失敗";if($("schedule-dialog").open)$("schedule-result").textContent=String(error)}
-  finally{setBusy(false)}
+  let failed=false;
+  try{await fn()}catch(error){failed=true;log("ERROR",String(error));if($("schedule-dialog").open)$("schedule-result").textContent=String(error)}
+  finally{setBusy(false);if(failed)$("app-status").textContent="操作失敗"}
 }
 function confirmAction(title,message){
   const dlg=$("confirm-dialog");$("confirm-title").textContent=title;$("confirm-text").textContent=message;
@@ -144,7 +145,7 @@ $("provider-ov").onchange=refreshProvider;
 $("provider-reveal").onchange=()=>{$("provider-pass").type=$("provider-reveal").checked?"text":"password"};
 document.querySelectorAll("[data-pick]").forEach(b=>b.onclick=()=>work(async()=>{
   const target=$(b.dataset.pick),path=await invoke("pick_path",{kind:b.dataset.kind,initial:target.value});
-  if(path!==null)target.value=path;
+  if(path!==null){target.value=path;target.dispatchEvent(new Event("input"))}
 }));
 $("warp-run").onclick=()=>work(async()=>{
   const form=providerForm();storeProvider();
@@ -169,7 +170,7 @@ $("controller-form").onsubmit=e=>{e.preventDefault();work(async()=>{
   await invoke("save_controller",{form:{mrs:$("controller-mrs").checked,warp:$("controller-warp").checked,url:$("controller-url").value,secret:secretEdited?$("controller-secret").value:null}});
   $("controller-dialog").close();log("controller","設定已儲存");
 })};
-(async()=>{
+window.addEventListener('DOMContentLoaded',async()=>{
   setBusy(true);
   try{
     state=await invoke("initial_state");
@@ -181,6 +182,8 @@ $("controller-form").onsubmit=e=>{e.preventDefault();work(async()=>{
       input.type="checkbox";input.value=item.name;input.checked=(state.mrs.sources??[]).includes(item.name);
       label.append(input,document.createTextNode(item.name+(item.distribution==="local"?" (local)":"")));$("sources").append(label);
     }
+    if(typeof initSystem==="function")await initSystem(state.doh);
     setBusy(false);
   }catch(error){log("ERROR",String(error));$("app-status").textContent="初始化失敗"}
-})();
+});
+$("controller-dialog").addEventListener("cancel",e=>{if(busy)e.preventDefault()});

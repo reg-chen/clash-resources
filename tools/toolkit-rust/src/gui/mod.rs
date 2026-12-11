@@ -1,5 +1,6 @@
 //! GUI adapter: the native core is independent of Tauri.
 mod provider;
+mod system;
 use anyhow::{Context,Result,ensure};
 use serde::{Deserialize,Serialize};
 use serde_json::{json,Map,Value};
@@ -49,7 +50,8 @@ async fn initial_state()->Reply<Value>{
             "mrs":{"directory":profile.get("directory"),"mihomo":profile.get("mihomo"),"sources":profile.get("sources"),"hours":profile.get("hours")},
             "catalog":catalog,
             "provider":config.get("provider"),"providers":providers,
-            "warp_schedule":config.get("warp_schedule")
+            "warp_schedule":config.get("warp_schedule"),
+            "doh":{"cert_root":config.get("doh").and_then(|d|d.get("cert_root")).and_then(Value::as_str).map(str::to_owned).unwrap_or_else(||settings::roaming_root().ok().and_then(|p|p.parent()?.parent().map(|base|base.join("mihomo-party/work").to_string_lossy().into_owned())).unwrap_or_default()),"host":config.get("doh").and_then(|d|d.get("host")).and_then(Value::as_str).unwrap_or("127.0.0.1")}
         }))
     }).await
 }
@@ -153,7 +155,15 @@ async fn save_controller(form:ControllerForm)->Reply<()>{
 }
 pub fn run()->Result<()>{
     tauri::Builder::default()
-        .invoke_handler(tauri::generate_handler![initial_state,mrs_takeover,save_mrs,build_mrs,schedule_install,schedule_remove,schedule_status,provider::generate_provider,pick_path,controller_settings,save_controller])
+        .invoke_handler(tauri::generate_handler![initial_state,mrs_takeover,save_mrs,build_mrs,schedule_install,schedule_remove,schedule_status,provider::generate_provider,pick_path,controller_settings,save_controller,system::doh_preview,system::doh_generate,system::doh_trust,system::uwp_backup,system::uwp_preview,system::uwp_restore])
+        .on_window_event(|window,event|{
+            if let tauri::WindowEvent::CloseRequested{api,..}=event{
+                if MUTATION.try_lock().is_err(){
+                    api.prevent_close();
+                    let _=window.emit("toolkit-log",json!({"scope":"WARN","message":"操作尚未完成，請勿關閉程式。"}));
+                }
+            }
+        })
         .run(tauri::generate_context!())?;
     Ok(())
 }

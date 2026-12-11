@@ -53,6 +53,7 @@ jobs:
       - name: Build and test core
         run: cargo test --all-targets --locked
       - name: Check frontend syntax
-        run: node --check ui/app.js
+        run: |
+          Get-ChildItem ui/*.js | ForEach-Object { node --check $_.FullName; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE } }
       - name: Build and test GUI-enabled toolkit
         run: cargo test --features gui --all-targets --locked

@@ -1,8 +1,8 @@
 <!doctype html>
-<html lang="zh-Hant"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>VPN Network Toolkit</title><link rel="stylesheet" href="style.css"><script src="app.js" defer></script></head>
+<html lang="zh-Hant"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>VPN Network Toolkit</title><link rel="stylesheet" href="style.css"><script src="app.js" defer></script><script src="system.js" defer></script></head>
 <body>
 <header><strong>VPN Network Toolkit</strong><div class="actions"><button id="controller-open">Controller 通知設定</button><span id="app-status" role="status">載入中</span></div></header>
-<nav aria-label="功能"><button data-tab="warp" class="selected">VPN Provider</button><button data-tab="mrs">MRS 規則</button></nav>
+<nav aria-label="功能"><button data-tab="warp" class="selected">VPN Provider</button><button data-tab="doh">DNS / TLS</button><button data-tab="uwp">Windows 防火牆</button><button data-tab="mrs">MRS 規則</button></nav>
 <main>
 <section id="warp" class="page">
 <h2>VPN Provider</h2>
@@ -27,6 +27,26 @@
 <p class="muted">本機建置；不會上傳規則。既有 HTTP provider 須先切換為 file。</p>
 <div class="actions"><button class="primary" id="mrs-run">立即建置</button><button id="mrs-save">儲存設定</button><button data-schedule="mrs">安裝／管理排程</button></div>
 </section>
+<section id="doh" class="page" hidden>
+<h2>本機 DoH / TLS 憑證</h2>
+<div class="form-grid">
+<label for="doh-dir">憑證目錄</label><div class="path-row"><input id="doh-dir"><button data-pick="doh-dir" data-kind="directory">瀏覽</button></div>
+<label for="doh-host">DoH 主機</label><input id="doh-host" value="127.0.0.1">
+<span></span><label><input id="doh-safe" type="checkbox"> 加入 certs 至系統 SAFE_PATHS（需管理員權限）</label>
+</div>
+<div class="actions"><button class="primary" id="doh-generate">產生／更新</button><button id="doh-trust" disabled>信任 CA</button></div>
+<p id="doh-status" role="status" class="muted"></p>
+<h3>設定</h3><textarea id="doh-yaml" rows="6" readonly spellcheck="false" aria-label="Mihomo YAML"></textarea>
+<div class="actions"><button data-copy="doh-yaml" id="copy-yaml" disabled>複製 YAML</button></div>
+<div class="form-grid">
+<label for="doh-url">Firefox DoH</label><div class="path-row"><input id="doh-url" readonly><button data-copy="doh-url" id="copy-url">複製</button></div>
+<label for="doh-hosts">Party Hosts</label><div class="path-row"><input id="doh-hosts" readonly><button data-copy="doh-hosts" id="copy-hosts">複製</button></div>
+</div></section>
+<section id="uwp" class="page" hidden>
+<h2>UWP Loopback 豁免</h2><p class="muted">僅備份已勾選的 AppContainer 身分，不是完整 Windows 防火牆規則。還原時重新比對本機 SID，保留既有豁免。</p>
+<div class="actions"><button id="uwp-backup">備份已勾選項目</button><button id="uwp-preview">預覽／選擇還原</button></div>
+<p id="uwp-status" role="status" class="muted">備份優先使用目前使用者權限；必要時才要求 UAC。還原需要目前登入帳號的管理員權限。</p>
+</section>
 <section class="log-panel"><div class="toolbar"><h3>Log</h3><button id="clear-log">清除</button></div><pre id="log" role="log" aria-live="polite"></pre></section>
 </main>
 <dialog id="schedule-dialog">
@@ -44,4 +64,10 @@
 <label><input id="controller-mrs" type="checkbox"> MRS 建置後通知</label><br><label><input id="controller-warp" type="checkbox"> WARP 生成後通知</label>
 <div class="form-grid"><label for="controller-url">Controller URL</label><input id="controller-url" required><label for="controller-secret">Secret（選填）</label><div class="actions"><input id="controller-secret" type="password" autocomplete="off"><label class="nowrap"><input id="controller-reveal" type="checkbox"> 顯示</label></div></div>
 <p class="muted" id="controller-warning"></p><div class="actions dialog-actions"><button type="submit" class="primary">儲存設定</button><button type="button" id="controller-close">取消</button></div></form></dialog>
+<dialog id="uwp-dialog"><h2>選擇 UWP Loopback 還原項目</h2>
+<p class="muted">只能選擇目前已安裝且尚未豁免的 App。</p>
+<div class="toolbar"><h3 id="uwp-count"></h3><button id="uwp-all">全選可還原項目</button><button id="uwp-none">清除</button></div>
+<div id="uwp-rows"></div>
+<div class="actions dialog-actions"><button class="primary" id="uwp-apply">還原所選項目</button><button id="uwp-close">取消</button></div>
+</dialog>
 </body></html>
