@@ -141,7 +141,7 @@ impl Fingerprint {
 pub fn override_yaml(root:&Path)->Result<String>{
     let mut lines=vec!["# Merge into the PC profile only; keep all existing RULE-SET entries.".to_owned(),"rule-providers:".into()];
     for (name,index) in [("combined-security",0),("combined-security-ip",3),("combined-privacy",1),("combined-ads",2)] {
-        let path:PathBuf=root.join(OUTPUTS[index]);
+        let path:PathBuf=OUTPUTS[index].split('/').fold(root.to_owned(), |p, part| p.join(part));
         lines.extend([format!("  {name}:"),"    type: file".into(),format!("    behavior: {}",if index==3{"ipcidr"}else{"domain"}),
             "    format: mrs".into(),format!("    path: {}",serde_json::to_string(path.to_str().context("Non-Unicode output path")?)?)]);
     }

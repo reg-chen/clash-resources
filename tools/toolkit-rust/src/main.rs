@@ -1,31 +1,33 @@
 use clap::Parser;
-use std::{path::PathBuf, time::Duration};
-use vpn_network_toolkit_core::workflow;
+use std::{path::PathBuf,time::Duration};
+use vpn_network_toolkit_core::{mrs,workflow};
 
-fn positive_timeout(value: &str) -> Result<f64, String> {
-    let n: f64 = value.parse().map_err(|_| "Invalid timeout".to_owned())?;
-    if n.is_finite() && n > 0.0 && Duration::try_from_secs_f64(n).is_ok() {
-        Ok(n)
-    } else {
-        Err("Timeout must be positive and finite".into())
-    }
+fn positive_timeout(value:&str)->Result<f64,String>{
+    let n:f64=value.parse().map_err(|_|"Invalid timeout".to_owned())?;
+    if n.is_finite() && n>0.0 && Duration::try_from_secs_f64(n).is_ok(){Ok(n)}
+    else{Err("Timeout must be positive and finite".into())}
 }
 
 #[derive(Parser)]
-#[command(about = "Native Toolkit migration preview — WARP headless only")]
-struct Args {
-    #[arg(long, required = true)]
-    warp: bool,
-    #[arg(long, default_value = r"P:\Clash")]
-    out_dir: PathBuf,
-    #[arg(long, default_value = "15.0", value_parser = positive_timeout)]
-    timeout: f64,
+#[command(about="Native Toolkit migration preview — headless WARP and MRS")]
+#[command(group(clap::ArgGroup::new("mode").required(true).args(["warp","mrs"])))]
+struct Args{
     #[arg(long)]
-    log_file: Option<PathBuf>,
+    warp:bool,
+    #[arg(long)]
+    mrs:bool,
+    #[arg(long,requires="warp")]
+    out_dir:Option<PathBuf>,
+    #[arg(long,requires="warp",value_parser=positive_timeout)]
+    timeout:Option<f64>,
+    #[arg(long,requires="warp")]
+    log_file:Option<PathBuf>,
 }
-
-fn main() -> std::process::ExitCode {
-    let args = Args::parse();
-    let code = workflow::run_warp_cli(&args.out_dir, Duration::from_secs_f64(args.timeout), args.log_file.as_deref());
+fn main()->std::process::ExitCode{
+    let args=Args::parse();
+    let code=if args.mrs{mrs::local::run_cli()}else{
+        let root=args.out_dir.unwrap_or_else(||PathBuf::from(r"P:\Clash"));
+        workflow::run_warp_cli(&root,Duration::from_secs_f64(args.timeout.unwrap_or(15.0)),args.log_file.as_deref())
+    };
     std::process::ExitCode::from(code as u8)
 }
