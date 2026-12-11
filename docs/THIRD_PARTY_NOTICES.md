@@ -31,7 +31,7 @@
 
 - [原始來源登錄](../tools/third-party-mrs-sources.json)｜[來源追溯及 SHA-256](../tools/third-party-mrs-provenance.json)
 - [原始位元組快照](../sources/mrs/)｜[公開 MRS 產物](../rules/)
-- [建置流程](../.github/workflows/update-third-party-mrs.yml)｜[建置腳本](../tools/build-third-party-mrs.py)｜[合併腳本](../tools/mrs_merge.py)
+- [建置流程](../.github/workflows/update-third-party-mrs.yml)｜[公開建置核心](../tools/mrs-rust/src/public.rs)｜[共用合併核心](../tools/toolkit-rust/src/mrs/merge.rs)｜[Linux 執行檔授權](../tools/bin/THIRD_PARTY_LICENSES.txt)
 
 原始輸入、來源版本、雜湊及產物隨建置結果一併提交；無固定上游版本之即時來源以原始回應及雜湊識別。GPL 所要求之對應來源，依其適用範圍提供，並不限於原始規則快照。
 

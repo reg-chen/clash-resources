@@ -98,4 +98,5 @@ jobs:
             printf 'Icon updates pushed: %s; skipped bulk purge (>12 files) to avoid rate limits. jsDelivr @main will refresh on its normal cache cycle.\n' "$changed_count" >> "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
-          python3 tools/cdn_purge_verify.py --paths-file /tmp/icon-paths
+          (cd tools/bin && sha256sum -c SHA256SUMS)
+          tools/bin/mrs-builder-linux-x64 purge /tmp/icon-paths

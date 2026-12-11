@@ -5,21 +5,7 @@ on:
     paths:
       - '.github/workflows/update-third-party-mrs.yml'
       - 'tools/third-party-mrs-sources.json'
-      - 'tools/build-third-party-mrs.py'
-      - 'tools/mrs_build.py'
-      - 'tools/toolkit_log.py'
-      - 'tools/mrs_provenance.py'
       - '.gitattributes'
-      - 'tests/test_mrs_provenance.py'
-      - 'tools/mrs_overlap.py'
-      - 'tools/mrs_merge.py'
-      - 'tools/mrs_ip.py'
-      - 'tools/activate-merged-mrs.py'
-      - 'tools/migrate-third-party-mrs.py'
-      - 'tools/cdn_purge_verify.py'
-      - 'tests/test_mrs_merge.py'
-      - 'tests/test_mrs_overlap.py'
-      - 'tests/test_mrs_publication.py'
       - 'rules/security/custom.txt'
       - 'rules/privacy/custom.txt'
       - 'rules/ads/custom.txt'
@@ -42,8 +28,12 @@ jobs:
         with:
           ref: main
           persist-credentials: true
-      - name: Validate merged-MRS category separation and semantics
-        run: python3 -m unittest discover -s tests -p 'test_mrs_*.py' -v
+      - name: Verify repository Action executable
+        shell: bash
+        run: |
+          set -euo pipefail
+          (cd tools/bin && sha256sum -c SHA256SUMS)
+          tools/bin/mrs-builder-linux-x64 --version
       - name: Resolve latest Mihomo release
         id: mihomo_release
         shell: bash
@@ -128,14 +118,10 @@ jobs:
         with:
           path: ${{ runner.temp }}/mihomo-cache/mihomo
           key: mihomo-linux-amd64-stable-v1-${{ steps.mihomo_release.outputs.tag }}
-      - name: Convert updated providers
-        run: python3 tools/build-third-party-mrs.py
-      - name: Migrate providers after successful conversion
-        run: python3 tools/migrate-third-party-mrs.py
-      - name: Activate merged category MRS only after validation
-        run: python3 tools/activate-merged-mrs.py
+      - name: Refresh MRS with repository executable
+        run: tools/bin/mrs-builder-linux-x64 refresh . ./mihomo
       - name: Validate published MRS and profiles
-        run: MRS_REQUIRE_CURRENT=1 python3 -m unittest discover -s tests -p 'test_mrs_*.py' -v
+        run: tools/bin/mrs-builder-linux-x64 verify .
       - name: Commit updated MRS
         id: commit
         shell: bash
@@ -150,13 +136,12 @@ jobs:
               sleep $((attempt * 5))
               git fetch --no-tags origin main
               git reset --hard origin/main
-              python3 tools/build-third-party-mrs.py
-              python3 tools/migrate-third-party-mrs.py
-              python3 tools/activate-merged-mrs.py
-              MRS_REQUIRE_CURRENT=1 python3 -m unittest discover -s tests -p 'test_mrs_*.py' -v
+              (cd tools/bin && sha256sum -c SHA256SUMS)
+              tools/bin/mrs-builder-linux-x64 refresh . ./mihomo
+              tools/bin/mrs-builder-linux-x64 verify .
             fi
 
-            git add -A -- sources/mrs rules/ads/mrs rules/privacy/mrs rules/security/mrs tools/third-party-mrs-sha256.json tools/third-party-mrs-provenance.json configs/desktop.yaml configs/android-firewall-only.yaml configs/ios-firewall-only.yaml configs/windows-firewall-only.yaml
+            git add -A -- sources/mrs rules/ads/mrs rules/privacy/mrs rules/security/mrs tools/third-party-mrs-sha256.json tools/third-party-mrs-provenance.json
             if git diff --cached --quiet; then
               echo 'No new MRS changes to push.'
               echo 'changed=false' >> "$GITHUB_OUTPUT"
@@ -189,4 +174,5 @@ jobs:
           # Only MRS bytes need jsDelivr/Worker verification. Configs are
           # consumed through their own config route, not rules.reginald.win.
           git diff --name-only HEAD^ HEAD -- rules/ads/mrs rules/privacy/mrs rules/security/mrs > /tmp/mrs-changed
-          python3 tools/cdn_purge_verify.py --paths-file /tmp/mrs-changed --verify-domain
+          (cd tools/bin && sha256sum -c SHA256SUMS)
+          tools/bin/mrs-builder-linux-x64 purge /tmp/mrs-changed --verify-domain

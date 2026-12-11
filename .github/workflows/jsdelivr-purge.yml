@@ -68,4 +68,5 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          python3 tools/cdn_purge_verify.py --paths-file /tmp/jsdelivr-paths
+          (cd tools/bin && sha256sum -c SHA256SUMS)
+          tools/bin/mrs-builder-linux-x64 purge /tmp/jsdelivr-paths
