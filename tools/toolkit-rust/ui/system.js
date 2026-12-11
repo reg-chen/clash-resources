@@ -104,8 +104,8 @@ async function openUwpPreview(path,mode="restore"){
     const available=row.Status==="available";
     box.dataset.available=String(available);box.disabled=!available;box.checked=available;
     box.addEventListener("change",updateUwpCount);
-    const name=document.createElement("strong");name.textContent=row.DisplayName||row.PackageFamilyName||row.AppContainerName||row.TargetSID||"無法辨識";
-    const detail=document.createElement("small");detail.textContent=[row.PackageFamilyName||row.AppContainerName,row.TargetSID,({available:"可還原",existing:"已存在",missing:"未安裝／無法比對",cache:"暫存",current:"目前",same:"一致"}[row.Status]??row.Status)].filter(Boolean).join(" · ");
+    const name=document.createElement("strong");name.textContent=row.DisplayName||row.PackageFamilyName||row.AppContainerName||row.PackageFullName||row.TargetSID||"無法辨識";
+    const detail=document.createElement("small");detail.textContent=[row.PackageFamilyName||row.AppContainerName||row.PackageFullName,row.TargetSID,({available:"可還原",existing:"已存在",missing:"未安裝／無法比對",cache:"暫存",current:"目前",same:"一致"}[row.Status]??row.Status)].filter(Boolean).join(" · ");
     description.append(name,detail);
     if(!compare)label.append(box);
     label.append(description);

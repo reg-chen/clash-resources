@@ -211,6 +211,18 @@ fn preview_rows(rows:Vec<Identity>)->Result<Vec<Preview>>{
 #[derive(Serialize)]
 #[serde(rename_all="PascalCase")]
 pub struct Comparison{pub rows:Vec<Preview>,pub warning:Option<String>}
+fn current_label(sid:&str,installed:&[Installed],labels:&[Installed])->Identity{
+    let mut id=installed.iter().find(|r|r.sid==sid).map(|r|r.identity.clone()).unwrap_or_default();
+    if let Some(label)=labels.iter().find(|r|r.sid==sid){
+        // These are display-only enrichments. Matching/restoring must continue
+        // to use the independently verified installed inventory.
+        if id.display_name.is_empty(){id.display_name=label.identity.display_name.clone();}
+        if id.app_container_name.is_empty(){id.app_container_name=label.identity.app_container_name.clone();}
+        if id.package_family_name.is_empty(){id.package_family_name=label.identity.package_family_name.clone();}
+        if id.package_full_name.is_empty(){id.package_full_name=label.identity.package_full_name.clone();}
+    }
+    id
+}
 fn compare_rows(saved:Vec<Identity>,active:&BTreeSet<String>,installed:&[Installed],labels:&[Installed])->Vec<Preview>{
     let mut matched=BTreeSet::new();
     let mut rows=Vec::new();
@@ -219,15 +231,14 @@ fn compare_rows(saved:Vec<Identity>,active:&BTreeSet<String>,installed:&[Install
         let found=local_match(&id,installed).filter(|r|active.contains(&r.sid));
         let (identity,target_sid,status)=if let Some(r)=found{
             matched.insert(r.sid.clone());
-            let mut identity=r.identity.clone();
+            let mut identity=current_label(&r.sid,installed,labels);
             if identity.display_name.is_empty(){identity.display_name=id.display_name.clone();}
             (identity,r.sid.clone(),"same")
         }else{(id,String::new(),"cache")};
         rows.push(Preview{identity,key,target_sid,status:status.into()});
     }
     for sid in active.difference(&matched){
-        let identity=installed.iter().find(|r|&r.sid==sid).or_else(||labels.iter().find(|r|&r.sid==sid))
-            .map(|r|r.identity.clone()).unwrap_or_default();
+        let identity=current_label(sid,installed,labels);
         rows.push(Preview{identity,key:String::new(),target_sid:sid.clone(),status:"current".into()});
     }
     rows
@@ -373,9 +384,11 @@ mod tests{
         let b=Identity{app_container_name:"Other".into(),package_family_name:"OtherFamily".into(),..Default::default()};
         let installed=vec![Installed{sid:"S-1-15-2-1".into(),identity:a.clone()}];
         let active=BTreeSet::from(["S-1-15-2-1".into(),"S-1-15-2-2".into()]);
-        let labels=vec![Installed{sid:"S-1-15-2-2".into(),identity:Identity{display_name:"Orphan".into(),..Default::default()}}];
+        let labels=vec![Installed{sid:"S-1-15-2-2".into(),identity:Identity{display_name:"Orphan".into(),..Default::default()}},Installed{sid:"S-1-15-2-1".into(),identity:Identity{display_name:"Local name".into(),app_container_name:"Untrusted label".into(),..Default::default()}}];
         let rows=compare_rows(vec![a.clone(),b.clone()],&active,&installed,&labels);
         assert_eq!(rows.iter().map(|r|r.status.as_str()).collect::<Vec<_>>(),vec!["same","cache","current"]);
+        assert_eq!(rows[0].identity.display_name,"Local name");
+        assert_eq!(rows[0].identity.app_container_name,"App");
         assert_eq!(rows[2].target_sid,"S-1-15-2-2");
         assert_eq!(rows[2].identity.display_name,"Orphan");
         let snapshot=json!({"Type":TYPE,"Schema":2,"ExportedAt":"2026-12-11T00:00:00Z","UnresolvedCount":1,"Exemptions":[a,b]});

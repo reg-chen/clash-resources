@@ -198,11 +198,14 @@ ConvertTo-Json -InputObject @(Get-AppxPackage -ErrorAction Stop | Select-Object 
             let e=unsafe{&*entries.0.add(i)};
             if e.sid.is_null(){continue;}
             let sid=sid_string(e.sid)?;ensure!(valid_sid(&sid),"Invalid AppContainer SID");
-            let (name,package,display)=unsafe{(wide(e.name),wide(e.package_full_name),wide(e.display_name))};
+            let (name,package,display,description)=unsafe{(wide(e.name),wide(e.package_full_name),wide(e.display_name),wide(e.description))};
             let exact=full.get(&package.to_ascii_lowercase());
             let family=exact.cloned().or_else(||families.get(&name.to_ascii_lowercase()).cloned())
                 .or_else(||derived.get(&sid).and_then(|f|f.as_ref()).filter(|f|name.is_empty()||name.eq_ignore_ascii_case(f)).cloned());
-            let display=display_name(&display,if exact.is_some(){&package}else{""},resolve);
+            let verified_package=if exact.is_some(){&package[..]}else{""};
+            let mut display=display_name(&display,verified_package,resolve);
+            // Description is only a secondary label, never an identity.
+            if display.is_empty(){display=display_name(&description,verified_package,resolve);}
             let identity=Identity{package_family_name:family.clone().unwrap_or_default(),
                 app_container_name:if name.is_empty(){family.clone().unwrap_or_default()}else{name},
                 display_name:display,package_full_name:package};
