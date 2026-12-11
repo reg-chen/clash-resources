@@ -208,7 +208,7 @@ ConvertTo-Json -InputObject @(Get-AppxPackage -ErrorAction Stop | Select-Object 
             if display.is_empty(){display=display_name(&description,verified_package,resolve);}
             let identity=Identity{package_family_name:family.clone().unwrap_or_default(),
                 app_container_name:if name.is_empty(){family.clone().unwrap_or_default()}else{name},
-                display_name:display,package_full_name:package};
+                display_name:display,package_full_name:package,..Default::default()};
             if family.is_some(){result.push(Installed{sid:sid.clone(),identity:identity.clone()});}
             if include_labels{labels.insert(sid,identity);}
         }

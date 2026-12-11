@@ -59,9 +59,9 @@ function showUwpCache(snapshot){
   uwpCache=snapshot;
   const date=snapshot?new Date(snapshot.ExportedAt):null;
   $("uwp-cache-status").textContent=snapshot
-    ?"暫存："+(date&&Number.isFinite(date.getTime())?date.toLocaleString("zh-TW"):snapshot.ExportedAt)+" · 可攜身分 "+snapshot.Recognized+"／擷取時未納入 "+snapshot.Unresolved
+    ?"暫存："+(date&&Number.isFinite(date.getTime())?date.toLocaleString("zh-TW"):snapshot.ExportedAt)+" · 可攜身分 "+snapshot.Recognized+"／僅比對 "+snapshot.Unresolved+(snapshot.Unrecorded?"／舊版未記錄 "+snapshot.Unrecorded:"")
     :"尚未暫存；請按重新整理讀取目前豁免。";
-  $("backup-uwp-status").textContent=snapshot?"匯出時包含 UWP Loopback 暫存（"+snapshot.Recognized+" 項）。":"未暫存 UWP Loopback；本次設定匯出不包含豁免。";
+  $("backup-uwp-status").textContent=snapshot?"匯出時包含 UWP Loopback 暫存（"+(snapshot.Recognized+snapshot.Unresolved)+" 項）。"+(snapshot.Unrecorded?" 舊版有 "+snapshot.Unrecorded+" 項未記錄，請先重新整理。":""):"未暫存 UWP Loopback；本次設定匯出不包含豁免。";
   refreshSystemControls();
 }
 async function readUwpCache(){
@@ -79,11 +79,11 @@ $("uwp-backup").onclick=()=>work(async()=>{
   if(!path)return;
   const snapshot=await invoke("uwp_backup",{path});
   showUwpCache(snapshot);
-  const status="已匯出 "+snapshot.Recognized+" 個可攜身分："+path;
+  const status="已匯出 "+(snapshot.Recognized+snapshot.Unresolved)+" 項（可攜 "+snapshot.Recognized+"／僅比對 "+snapshot.Unresolved+"）："+path+(snapshot.Unrecorded?"；舊版 "+snapshot.Unrecorded+" 項未記錄，請重新整理再匯出":"");
   $("uwp-status").textContent=status;log("uwp",status);
   await openUwpPreview(null,"compare");
 });
-const UWP_STATES={available:["可還原","cache"],existing:["已存在","same"],missing:["未安裝／無法比對","missing"],cache:["暫存","cache"],current:["目前","current"],same:["一致","same"]};
+const UWP_STATES={available:["可還原","cache"],existing:["已存在","same"],missing:["未安裝／無法比對","missing"],observation:["僅比對","missing"],cache:["暫存","cache"],current:["目前","current"],same:["一致","same"]};
 function resetUwpList(message="進入頁面時讀取"){
   uwpPath=null;uwpReady=false;uwpPreviewMode="compare";
   $("uwp-rows").replaceChildren();
@@ -99,12 +99,12 @@ function updateUwpCount(){
 function uwpDescription(row){
   const description=document.createElement("div"),heading=document.createElement("div");
   description.className="uwp-description";heading.className="uwp-row-heading";
-  const name=document.createElement("strong");name.textContent=row.DisplayName||row.PackageFamilyName||row.AppContainerName||row.PackageFullName||row.TargetSID||"無法辨識";
+  const name=document.createElement("strong");name.textContent=row.DisplayName||row.PackageFamilyName||row.AppContainerName||row.PackageFullName||row.TargetSID||row.ObservedSID||"無法辨識";
   const [text,kind]=UWP_STATES[row.Status]??[row.Status,"missing"];
   const badge=document.createElement("span");badge.className="uwp-state uwp-state-"+kind;badge.textContent=text;
   heading.append(name,badge);
   const detail=document.createElement("small");
-  detail.textContent=[row.PackageFamilyName||row.AppContainerName||row.PackageFullName,row.TargetSID].filter(Boolean).join(" · ");
+  detail.textContent=[row.PackageFamilyName||row.AppContainerName||row.PackageFullName,row.TargetSID||row.ObservedSID,row.ObservationOnly?"僅比對，不直接還原":""].filter(Boolean).join(" · ");
   description.append(heading,detail);
   return {description,name:name.textContent};
 }
