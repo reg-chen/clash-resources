@@ -1,10 +1,11 @@
-name: Build VPN Network Toolkit
+name: Build Tools
 
 on:
   push:
     branches: [main]
     paths:
       - "tools/toolkit-rust/**"
+      - "tools/mrs-rust/**"
       - "tools/third-party-mrs-sources.json"
       - "rules/*/custom.txt"
       - ".github/workflows/build-vpn-generator.yml"
@@ -16,7 +17,7 @@ permissions:
   actions: write
 
 concurrency:
-  group: vpn-generator-artifact
+  group: build-tools
   cancel-in-progress: false
 
 jobs:
@@ -177,3 +178,111 @@ jobs:
               core.info(`Deleted old artifact ${artifact.name} (${artifact.id})`);
             }
             core.info(`Retained artifact ${current.name} (${keepId}); deleted ${old.length} older artifacts.`);
+
+  build-linux:
+    needs: build-windows
+    permissions:
+      contents: write
+    if: github.ref == 'refs/heads/main' && (github.event_name != 'workflow_dispatch' || github.actor == github.repository_owner)
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      CARGO_INCREMENTAL: 0
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: true
+          fetch-depth: 1
+      - name: Resolve Rust inputs
+        run: |
+          if [[ ! -f tools/mrs-rust/Cargo.lock ]]; then
+            cargo generate-lockfile --manifest-path tools/mrs-rust/Cargo.toml
+          fi
+          rustc --version
+      - name: Cache Rust dependencies
+        uses: actions/cache@v5
+        with:
+          path: |
+            ~/.cargo/registry/cache
+            ~/.cargo/registry/index
+            tools/mrs-rust/target
+          key: mrs-builder-linux-v1-${{ hashFiles('tools/mrs-rust/Cargo.lock') }}
+      - name: Test and build
+        run: |
+          cargo test --manifest-path tools/mrs-rust/Cargo.toml --locked
+          cargo build --manifest-path tools/mrs-rust/Cargo.toml --release --locked
+          tools/mrs-rust/target/release/mrs-builder --version
+      - name: Verify current public manifest and profiles
+        run: tools/mrs-rust/target/release/mrs-builder verify .
+      - name: Resolve Mihomo for offline parity
+        shell: bash
+        run: |
+          set -euo pipefail
+          response="$(curl -fsSL --retry 2 --connect-timeout 10 --max-time 40 -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" https://api.github.com/repos/MetaCubeX/mihomo/releases/latest)"
+          url="$(jq -er '[.assets[] | select(.name | test("^mihomo-linux-amd64(-compatible)?-v[0-9].*[.]gz$")) | .browser_download_url][0]' <<< "$response")"
+          [[ "$url" == https://github.com/MetaCubeX/mihomo/releases/download/* ]]
+          curl -fL --retry 3 --connect-timeout 10 --max-time 120 "$url" -o "$RUNNER_TEMP/mihomo.gz"
+          gzip -t "$RUNNER_TEMP/mihomo.gz"
+          gzip -dc "$RUNNER_TEMP/mihomo.gz" > "$RUNNER_TEMP/mihomo"
+          chmod +x "$RUNNER_TEMP/mihomo"
+          "$RUNNER_TEMP/mihomo" -v
+      - name: Compare five published MRS outputs using archived inputs
+        run: tools/mrs-rust/target/release/mrs-builder snapshot-check . "$RUNNER_TEMP/mihomo"
+      - name: Collect Linux dependency licenses
+        shell: pwsh
+        working-directory: tools/mrs-rust
+        run: |
+          ../toolkit-rust/scripts/collect-licenses.ps1 -Headless -Target x86_64-unknown-linux-gnu -OutputDirectory "$env:RUNNER_TEMP/mrs-builder"
+      - name: Record build inputs
+        run: |
+          mkdir -p "$RUNNER_TEMP/mrs-builder"
+          install -m 755 tools/mrs-rust/target/release/mrs-builder "$RUNNER_TEMP/mrs-builder/mrs-builder-linux-x64"
+          cp tools/mrs-rust/Cargo.lock "$RUNNER_TEMP/mrs-builder/Cargo.lock"
+          (cd "$RUNNER_TEMP/mrs-builder" && sha256sum mrs-builder-linux-x64 > SHA256SUMS)
+          cargo tree --manifest-path tools/mrs-rust/Cargo.toml --locked -e normal,build > "$RUNNER_TEMP/mrs-builder/dependency-tree.txt"
+          ldd "$RUNNER_TEMP/mrs-builder/mrs-builder-linux-x64"
+          test -s "$RUNNER_TEMP/mrs-builder/THIRD_PARTY_LICENSES.txt"
+      - name: Upload verified Linux builder
+        uses: actions/upload-artifact@v7
+        with:
+          name: mrs-builder-linux-x64
+          path: ${{ runner.temp }}/mrs-builder/
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Publish verified Linux Action executable
+        shell: bash
+        run: |
+          set -euo pipefail
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          built="$RUNNER_TEMP/mrs-builder"
+          (cd "$built" && sha256sum -c SHA256SUMS)
+          # A newer source revision must never receive an executable built
+          # from older code. Rule-data-only advances are safe to preserve.
+          for attempt in 1 2 3; do
+            git fetch --quiet --no-tags origin main
+            if ! git diff --quiet "$GITHUB_SHA" origin/main -- tools/mrs-rust tools/toolkit-rust/src/mrs tools/toolkit-rust/src/logging.rs tools/toolkit-rust/scripts/collect-licenses.ps1 tools/toolkit-rust/licenses tools/third-party-mrs-sources.json .github/workflows/build-vpn-generator.yml; then
+              echo '::notice::Builder inputs advanced; newer Build Tools run owns publication.'
+              exit 0
+            fi
+            git reset --hard origin/main
+            mkdir -p tools/bin
+            install -m 755 "$built/mrs-builder-linux-x64" tools/bin/mrs-builder-linux-x64
+            install -m 644 "$built/SHA256SUMS" tools/bin/SHA256SUMS
+            install -m 644 "$built/THIRD_PARTY_LICENSES.txt" tools/bin/THIRD_PARTY_LICENSES.txt
+            install -m 644 "$built/Cargo.lock" tools/mrs-rust/Cargo.lock
+            (cd tools/bin && sha256sum -c SHA256SUMS)
+            git add -- tools/bin/mrs-builder-linux-x64 tools/bin/SHA256SUMS tools/bin/THIRD_PARTY_LICENSES.txt tools/mrs-rust/Cargo.lock
+            if git diff --cached --quiet; then
+              echo 'Linux executable and notices unchanged.'
+              exit 0
+            fi
+            git commit -m 'build(tools): refresh verified Linux Action executable'
+            if git push origin HEAD:main; then
+              echo 'Published Linux Action executable to tools/bin/.'
+              exit 0
+            fi
+          done
+          echo '::error::Could not publish Linux executable without force-pushing.'
+          exit 1

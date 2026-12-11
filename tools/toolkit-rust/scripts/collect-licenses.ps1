@@ -1,9 +1,14 @@
-# Run from tools/toolkit-rust after cargo generate-lockfile.
-# Resolve the Windows GUI build graph, not all packages merely in Cargo.lock.
-param([string]$OutputDirectory = 'target/audit')
+# Run from the Cargo package root after resolving its lockfile.
+# Resolve the selected target's build graph, not every package in Cargo.lock.
+param(
+    [string]$OutputDirectory = 'target/audit',
+    [string]$Target = 'x86_64-pc-windows-msvc',
+    [switch]$Headless
+)
 $ErrorActionPreference='Stop'
-$target='x86_64-pc-windows-msvc'
-$raw = cargo metadata --format-version 1 --locked --features gui --filter-platform $target
+$featureArgs = @()
+if (!$Headless) { $featureArgs = @('--features','gui') }
+$raw = cargo metadata --format-version 1 --locked @featureArgs --filter-platform $Target
 if ($LASTEXITCODE -ne 0) { throw 'cargo metadata failed' }
 $m = ($raw -join [Environment]::NewLine) | ConvertFrom-Json -Depth 100
 $packages=@{}; $nodes=@{}
@@ -25,15 +30,21 @@ $rows=@($seen | ForEach-Object {$packages[$_]} | Where-Object {$_.id -ne $m.reso
 New-Item -ItemType Directory -Force -Path $OutputDirectory | Out-Null
 $notice=[System.Text.StringBuilder]::new()
 [void]$notice.AppendLine('VPN Network Toolkit — 第三方授權聲明 / Third-party notices')
-[void]$notice.AppendLine('Windows x64 GUI build dependency closure (normal + build; includes build-only code and proc macros, not a claim of binary linkage).')
-[void]$notice.AppendLine('WebView2 and Windows components are provided by the operating system or Microsoft separately.')
+[void]$notice.AppendLine("$Target build dependency closure (normal + build; includes build-only code and proc macros, not a claim of binary linkage).")
+if ($Headless) {
+    [void]$notice.AppendLine('Linux Action CLI uses dynamically linked operating-system TLS and C runtime libraries; these are supplied separately by the runner.')
+} else {
+    [void]$notice.AppendLine('WebView2 and Windows components are provided by the operating system or Microsoft separately.')
+}
 [void]$notice.AppendLine('https://github.com/reg-chen/clash-resources/blob/main/docs/THIRD_PARTY_NOTICES.md')
 [void]$notice.AppendLine('')
 [void]$notice.AppendLine(('='*70))
+if (!$Headless) {
 [void]$notice.AppendLine('Microsoft Fluent UI System Icons — Shield Globe 24 Filled (MIT; gradient adaptation)')
 [void]$notice.AppendLine('Source: https://github.com/microsoft/fluentui-system-icons/blob/e4d15eae757a9b04c9b22186c0b1806f7a7134cc/assets/Shield%20Globe/SVG/ic_fluent_shield_globe_24_filled.svg')
 [void]$notice.AppendLine('Original filled path recolored with a blue/green gradient; rasterized into seven ICO sizes.')
 [void]$notice.AppendLine([IO.File]::ReadAllText((Join-Path $PSScriptRoot '../icons/LICENSE')))
+}
 $reviewed = @(Get-Content -LiteralPath (Join-Path $PSScriptRoot '../licenses/reviewed.json') -Raw | ConvertFrom-Json)
 $missing=[System.Collections.Generic.List[string]]::new()
 $manifest=[System.Collections.Generic.List[object]]::new()
@@ -92,11 +103,11 @@ foreach ($p in $rows) {
 $manifest | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath (Join-Path $OutputDirectory 'dependencies.json') -Encoding utf8
 @($missing) | Set-Content -LiteralPath (Join-Path $OutputDirectory 'license-review-required.txt') -Encoding utf8
 if ($missing.Count -eq 0) { Set-Content -LiteralPath (Join-Path $OutputDirectory 'license-review-required.txt') -Value 'None identified by automated collection; manual license review still required.' -Encoding utf8 }
-cargo tree --locked --features gui --target $target -e normal,build | Set-Content -LiteralPath (Join-Path $OutputDirectory 'dependency-tree.txt') -Encoding utf8
+cargo tree --locked @featureArgs --target $Target -e normal,build | Set-Content -LiteralPath (Join-Path $OutputDirectory 'dependency-tree.txt') -Encoding utf8
 if ($LASTEXITCODE -ne 0) { throw 'cargo tree failed' }
-cargo tree --locked --features gui --target $target -d | Set-Content -LiteralPath (Join-Path $OutputDirectory 'duplicate-versions.txt') -Encoding utf8
+cargo tree --locked @featureArgs --target $Target -d | Set-Content -LiteralPath (Join-Path $OutputDirectory 'duplicate-versions.txt') -Encoding utf8
 if ($LASTEXITCODE -ne 0) { throw 'cargo tree -d failed' }
 Copy-Item Cargo.lock (Join-Path $OutputDirectory 'Cargo.lock') -Force
-Write-Host "Windows normal/build dependency packages: $($rows.Count); license review candidates: $($missing.Count)"
+Write-Host "$Target normal/build dependency packages: $($rows.Count); license review candidates: $($missing.Count)"
 foreach ($item in $missing) { Write-Warning $item }
 if ($missing.Count -ne 0) { throw 'Unreviewed dependency license: see target/audit/license-review-required.txt' }
