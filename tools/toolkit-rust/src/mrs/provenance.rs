@@ -38,7 +38,7 @@ pub struct Input {
     pub pinned_source_url: Option<String>,
     pub source_sha256: String,
     pub source_size_bytes: u64,
-    pub source_snapshot_path: String,
+    pub source_snapshot_path: Option<String>,
     pub source_commit_url: Option<String>,
     pub source_type: String,
 }
@@ -58,17 +58,21 @@ impl Input {
         let result = Self {
             name: source.name().into(), output_paths, format: source.format().into(),
             source_url: source.url().into(), source_commit_sha: None, pinned_source_url: None,
-            source_sha256: digest(raw), source_size_bytes: raw.len() as u64, source_snapshot_path: relative,
+            source_sha256: digest(raw), source_size_bytes: raw.len() as u64, source_snapshot_path: Some(relative),
             source_commit_url: None, source_type: if source.live() {"live"} else {"branch"}.into(),
         };
-        source::atomic_write(&stage.join(&result.source_snapshot_path),raw)?;
+        source::atomic_write(&stage.join(result.snapshot_path()?),raw)?;
         result.verify(stage)?;
         Ok(result)
     }
 
+    pub fn snapshot_path(&self)->Result<&str>{
+        let path=self.source_snapshot_path.as_deref().context("No persisted MRS snapshot")?;
+        ensure!(snapshot_relative(&self.name,&self.format)?==path,"MRS snapshot path mismatch");
+        Ok(path)
+    }
     pub fn verify(&self, root: &Path) -> Result<()> {
-        ensure!(snapshot_relative(&self.name,&self.format)? == self.source_snapshot_path,"MRS snapshot path mismatch");
-        let path = root.join(&self.source_snapshot_path);
+        let path = root.join(self.snapshot_path()?);
         ensure!(path.is_file() && path.metadata()?.len()==self.source_size_bytes && file_digest(&path)?==self.source_sha256,
             "MRS snapshot hash/size mismatch: {}",self.name);
         Ok(())
@@ -100,6 +104,9 @@ impl Manifest {
         ensure!(self.schema==2,"Unsupported provenance schema");
         let mut names=std::collections::HashSet::new();
         for input in &self.inputs { ensure!(names.insert(&input.name),"Duplicate provenance input");input.verify(root)?; }
+        self.verify_outputs(root)
+    }
+    pub fn verify_outputs(&self,root:&Path)->Result<()> {
         let paths:std::collections::HashSet<_>=self.outputs.iter().map(|o|o.path.as_str()).collect();
         ensure!(self.outputs.len()==OUTPUTS.len() && OUTPUTS.iter().all(|p|paths.contains(p)),"Unexpected MRS outputs");
         for output in &self.outputs { output.verify(root)?; }
@@ -148,19 +155,38 @@ pub fn override_yaml(root:&Path)->Result<String>{
     Ok(lines.join("\n")+"\n")
 }
 
-pub fn current_build(root:&Path,fingerprint:&Fingerprint,inputs:&[Input])->bool{
+/// Cache only verification metadata; ordinary sources are fetched afresh.
+pub fn metadata_directory(cache:&Path,root:&Path)->PathBuf{
+    #[cfg(windows)]
+    let identity=root.to_string_lossy().replace('/',"\\").to_lowercase();
+    #[cfg(not(windows))]
+    let identity=root.to_string_lossy().into_owned();
+    cache.join("build-state").join(digest(identity.as_bytes()))
+}
+pub fn save_metadata(directory:&Path,manifest:&mut Manifest,fingerprint:&Fingerprint)->Result<()>{
+    // The source bytes are private staging data, not a durable snapshot.
+    manifest.schema=3;
+    for input in &mut manifest.inputs{input.source_snapshot_path=None;}
+    write_json(&directory.join(HASHES),&fingerprint.sources)?;
+    write_json(&directory.join(MANIFEST),manifest)?;
+    write_json(&directory.join(STATE),fingerprint)
+}
+pub fn current_build(root:&Path,metadata:&Path,fingerprint:&Fingerprint,inputs:&[Input])->bool{
     let check=||->Result<()>{
-        let old:Fingerprint=serde_json::from_slice(&fs::read(root.join(STATE))?)?;
+        let old:Fingerprint=serde_json::from_slice(&fs::read(metadata.join(STATE))?)?;
         ensure!(&old==fingerprint,"Changed fingerprint");
-        let manifest:Manifest=serde_json::from_slice(&fs::read(root.join(MANIFEST))?)?;
-        manifest.verify(root)?;
+        let manifest:Manifest=serde_json::from_slice(&fs::read(metadata.join(MANIFEST))?)?;
+        ensure!(manifest.schema==3 && manifest.inputs.iter().all(|i|i.source_snapshot_path.is_none()),"Invalid local metadata schema");
+        manifest.verify_outputs(root)?;
+        let hashes:BTreeMap<String,String>=serde_json::from_slice(&fs::read(metadata.join(HASHES))?)?;
+        ensure!(hashes==fingerprint.sources,"Changed source hashes");
         ensure!(manifest.inputs.len()==inputs.len(),"Changed inputs");
         for input in inputs {
             ensure!(manifest.inputs.iter().any(|old|old.name==input.name && old.source_sha256==input.source_sha256
-                && old.source_size_bytes==input.source_size_bytes && old.source_snapshot_path==input.source_snapshot_path),"Changed input");
+                && old.source_size_bytes==input.source_size_bytes && old.source_url==input.source_url && old.format==input.format),"Changed input");
         }
         ensure!(fs::read_to_string(root.join("local-mrs.yaml"))?==override_yaml(root)?,"Changed override");
-        ensure!([".local-mrs","mrs-overlap.md","mrs-skipped.md",HASHES].iter().all(|p|root.join(p).is_file()),"Missing local MRS metadata");
+        ensure!([".local-mrs","mrs-overlap.md","mrs-skipped.md"].iter().all(|p|root.join(p).is_file()),"Missing local MRS metadata");
         Ok(())
     };
     check().is_ok()

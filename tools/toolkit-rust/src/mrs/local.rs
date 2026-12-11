@@ -97,25 +97,78 @@ fn custom_sources(root:&Path)->Result<BTreeMap<String,Vec<u8>>>{
 
 pub struct Outcome{pub root:PathBuf,pub pending:Vec<String>}
 
+/// Clean only known, verified files published by an older local Toolkit.
+/// Never recursively delete sources/ or tools/, which can contain user data.
+fn cleanup_old_metadata(root:&Path,sink:&mut impl Sink){
+    if let Err(e)=remove_old_metadata(root,sink){
+        let _=sink.emit(&format!("[WARN] Old local MRS metadata retained: {e:#}"));
+    }
+}
+fn remove_old_metadata(root:&Path,sink:&mut impl Sink)->Result<()>{
+    if !root.join(".local-mrs").is_file(){return Ok(());}
+    let old_path=publish::checked_target(root,MANIFEST)?;
+    if !old_path.is_file(){return Ok(());}
+    let old:provenance::Manifest=serde_json::from_slice(&fs::read(&old_path)?)?;
+    ensure!(old.schema==2,"Unrecognized old manifest");
+    let catalog=source::catalog()?;
+    ensure!(!old.inputs.is_empty(),"Empty old manifest");
+    let mut names=std::collections::BTreeSet::new();
+    for input in &old.inputs{
+        ensure!(names.insert(&input.name),"Duplicate old input");
+        ensure!(catalog.iter().any(|s|s.name()==input.name && s.format()==input.format && s.url()==input.source_url),"Unrecognized old input: {}",input.name);
+        input.snapshot_path()?;
+    }
+    let old_hashes:BTreeMap<String,String>=old.inputs.iter().map(|i|(i.name.clone(),i.source_sha256.clone())).collect();
+    let hash_path=publish::checked_target(root,HASHES)?;
+    let state_path=publish::checked_target(root,STATE)?;
+    // Validate ownership before removing any of the legacy files.
+    if hash_path.exists(){
+        let hashes:BTreeMap<String,String>=serde_json::from_slice(&fs::read(&hash_path)?)?;
+        ensure!(hashes==old_hashes,"Legacy source hashes differ");
+    }
+    if state_path.exists(){
+        let state:Fingerprint=serde_json::from_slice(&fs::read(&state_path)?)?;
+        ensure!(state.sources==old_hashes,"Legacy build state differs");
+    }
+    for input in &old.inputs{
+        let path=publish::checked_target(root,input.snapshot_path()?)?;
+        if !path.exists(){continue;}
+        if input.verify(root).is_ok(){fs::remove_file(path)?;}
+        else{sink.emit(&format!("[WARN] Modified legacy source retained: {}",path.display()))?;}
+    }
+    for path in [state_path,hash_path,old_path]{if path.is_file(){fs::remove_file(path)?;}}
+    for directory in ["sources/mrs","sources","tools"]{
+        // Non-recursive: shared, modified, or unrelated files are retained.
+        let _=fs::remove_dir(root.join(directory));
+    }
+    sink.emit("Local MRS: removed verified legacy source/metadata copies")?;
+    Ok(())
+}
+
 fn build_local(valid:&Validated,work:&Path,cache:&Path,exe:&Path,builder:&Path,fetcher:&impl Fetcher,converter:&impl Converter,sink:&mut impl Sink)->Result<()>{
     let root=&valid.root;
     let mut prepared=build::fetch(&valid.selected,work,cache,fetcher,sink)?;
     let custom=custom_sources(root)?;
     let fingerprint=Fingerprint::from_inputs(&valid.selected,&prepared.inputs,&custom,exe,builder)?;
-    if provenance::current_build(root,&fingerprint,&prepared.inputs){
+    let metadata=provenance::metadata_directory(cache,root);
+    if provenance::current_build(root,&metadata,&fingerprint,&prepared.inputs){
         sink.emit("Local MRS: unchanged inputs and verified outputs; skipped merge/compile")?;
+        cleanup_old_metadata(root,sink);
         return Ok(());
     }
-    let manifest=build::compile(&mut prepared,&valid.selected,&custom,&fingerprint,root,work,converter,sink)?;
+    let mut manifest=build::compile(&mut prepared,&valid.selected,&custom,root,work,converter,sink)?;
     let stage=prepared.stage.path();
-    let mut paths:Vec<String>=manifest.inputs.iter().map(|i|i.source_snapshot_path.clone()).collect();
-    paths.extend([HASHES,MANIFEST,"mrs-overlap.md","mrs-skipped.md","local-mrs.yaml"].into_iter().map(str::to_owned));
+    let mut paths:Vec<String>=["mrs-overlap.md","mrs-skipped.md","local-mrs.yaml"].into_iter().map(str::to_owned).collect();
     paths.extend(manifest.outputs.iter().map(|o|o.path.clone()));
     source::atomic_write(&stage.join(".local-mrs"),b"")?;
     // Preserve existing marker contents if any, matching Python's touch().
     if !root.join(".local-mrs").is_file(){paths.push(".local-mrs".into());}
-    paths.push(STATE.into()); // publish build state last
     let changed=publish::publish(stage,root,&paths,work)?;
+    // A failed private metadata write cannot invalidate already committed MRS.
+    // The next run will rebuild if metadata is incomplete or inconsistent.
+    if let Err(error)=provenance::save_metadata(&metadata,&mut manifest,&fingerprint){
+        sink.emit(&format!("[WARN] MRS valid; private build metadata not saved: {error:#}"))?;
+    }else{cleanup_old_metadata(root,sink);}
     sink.emit(&format!("Local MRS: {} sources, {changed} changed files",valid.selected.len()))?;
     Ok(())
 }
@@ -212,6 +265,28 @@ mod tests{
         Ok(())
     }
     #[test]
+    fn legacy_cleanup_preserves_unrelated_and_modified_files()->Result<()>{
+        let d=tempfile::tempdir()?;let root=d.path();
+        fs::write(root.join(".local-mrs"),b"")?;
+        let sources=source::select(&["security-threat".into(),"security-ip-hagezi".into(),"privacy-native-apple".into(),"ads-popup".into()])?;
+        let inputs:Vec<_>=sources.iter().map(|s|provenance::Input::record(s,b"legacy source data",root)).collect::<Result<_>>()?;
+        let verified=root.join(inputs[0].snapshot_path()?);
+        let modified=root.join(inputs[1].snapshot_path()?);
+        fs::write(&modified,b"user modified")?;
+        let hashes:BTreeMap<_,_>=inputs.iter().map(|i|(i.name.clone(),i.source_sha256.clone())).collect();
+        provenance::write_json(&root.join(HASHES),&hashes)?;
+        provenance::write_json(&root.join(MANIFEST),&provenance::Manifest{schema:2,inputs,outputs:vec![]})?;
+        fs::write(root.join("tools/keep.txt"),b"user data")?;
+        fs::write(root.join("sources/mrs/keep.txt"),b"user data")?;
+        remove_old_metadata(root,&mut Log)?;
+        assert!(!verified.exists());
+        assert_eq!(fs::read(modified)?,b"user modified");
+        assert!(!root.join(MANIFEST).exists());
+        assert!(root.join("tools/keep.txt").is_file());
+        assert!(root.join("sources/mrs/keep.txt").is_file());
+        Ok(())
+    }
+    #[test]
     fn validates_and_rebuilds_tampered_cache()->Result<()>{
         let d=tempfile::tempdir()?;let root=d.path().join("live");fs::create_dir(&root)?;
         let work=d.path().join("work");let cache=d.path().join("cache");
@@ -225,6 +300,14 @@ mod tests{
         build_local(&valid,&work,&cache,&exe,&exe,&mock,&mock,&mut Log)?;
         publish::cleanup_workspace(&work,&mut Log)?;
         assert_eq!(mock.calls.get(),4);
+        assert!(!valid.root.join("sources").exists());
+        assert!(!valid.root.join("tools").exists());
+        let metadata=provenance::metadata_directory(&cache,&valid.root);
+        let manifest:provenance::Manifest=serde_json::from_slice(&fs::read(metadata.join(MANIFEST))?)?;
+        assert_eq!(manifest.schema,3);
+        assert!(manifest.inputs.iter().all(|i|i.source_snapshot_path.is_none()));
+        assert!(metadata.join(STATE).is_file());
+        assert_ne!(metadata,provenance::metadata_directory(&cache,&valid.root.join("other")));
         build_local(&valid,&work,&cache,&exe,&exe,&mock,&mock,&mut Log)?;
         publish::cleanup_workspace(&work,&mut Log)?;
         assert_eq!(mock.calls.get(),4);

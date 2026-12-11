@@ -4,7 +4,7 @@ use anyhow::{ensure, Context, Result};
 use std::{collections::BTreeMap, fs, path::Path};
 use crate::logging::Sink;
 use super::{domain::{self, Format}, ip, merge::{self, Converter, Groups, CATEGORIES, OUTPUTS},
-    provenance::{self, Fingerprint, Input, Manifest, Output}, report, source::{self, Fetcher, Source}};
+    provenance::{self, Input, Manifest, Output}, report, source::{self, Fetcher, Source}};
 
 pub struct Prepared {
     pub stage: tempfile::TempDir,
@@ -24,7 +24,7 @@ pub fn fetch(entries:&[Source],workspace:&Path,cache:&Path,fetcher:&impl Fetcher
     Ok(Prepared{stage,inputs})
 }
 
-pub fn compile(prepared:&mut Prepared,entries:&[Source],custom:&BTreeMap<String,Vec<u8>>,fingerprint:&Fingerprint,
+pub fn compile(prepared:&mut Prepared,entries:&[Source],custom:&BTreeMap<String,Vec<u8>>,
     root:&Path,workspace:&Path,converter:&impl Converter,sink:&mut impl Sink)->Result<Manifest>{
     let mut groups=Groups::default();
     let mut domains=report::DomainSets::new();
@@ -35,7 +35,7 @@ pub fn compile(prepared:&mut Prepared,entries:&[Source],custom:&BTreeMap<String,
     for entry in entries{
         let name=entry.name();
         let input=prepared.inputs.iter().find(|i|i.name==name).context("Missing input")?;
-        let raw=fs::read(prepared.stage.path().join(&input.source_snapshot_path))?;
+        let raw=fs::read(prepared.stage.path().join(input.snapshot_path()?))?;
         ensure!(provenance::digest(&raw)==input.source_sha256 && raw.len() as u64==input.source_size_bytes,"Changed staged source");
         if entry.behavior()=="ipcidr"{
             let p=if entry.url()==source::SPAMHAUS{ip::parse_spamhaus(&raw)?}else{ip::parse_hosts(&raw,entry.url()==source::FEODO)?};
@@ -97,12 +97,9 @@ pub fn compile(prepared:&mut Prepared,entries:&[Source],custom:&BTreeMap<String,
     inputs.sort_by(|a,b|a.name.cmp(&b.name));
     let manifest=Manifest{schema:2,inputs,outputs};
     manifest.verify(stage)?;
-    provenance::write_json(&stage.join(provenance::HASHES),&fingerprint.sources)?;
-    provenance::write_json(&stage.join(provenance::MANIFEST),&manifest)?;
     source::atomic_write(&stage.join("mrs-overlap.md"),overlap.as_bytes())?;
     source::atomic_write(&stage.join("mrs-skipped.md"),report::skipped(&skipped).as_bytes())?;
     source::atomic_write(&stage.join("local-mrs.yaml"),provenance::override_yaml(root)?.as_bytes())?;
-    provenance::write_json(&stage.join(provenance::STATE),fingerprint)?;
     Ok(manifest)
 }
 
@@ -128,13 +125,11 @@ mod tests{
         let root=d.path().join("live");
         let mut prepared=fetch(&entries,&workspace,&d.path().join("cache"),&Mock,&mut Log)?;
         let custom:BTreeMap<_,_>=CATEGORIES.into_iter().map(|c|(format!("rules/{c}/custom.txt"),Vec::new())).collect();
-        let compiler=d.path().join("compiler.exe");fs::write(&compiler,b"compiler")?;
-        let fp=Fingerprint::from_inputs(&entries,&prepared.inputs,&custom,&compiler,&compiler)?;
-        let manifest=compile(&mut prepared,&entries,&custom,&fp,&root,&workspace,&Mock,&mut Log)?;
+        let manifest=compile(&mut prepared,&entries,&custom,&root,&workspace,&Mock,&mut Log)?;
         assert!(!root.exists());
         manifest.verify(prepared.stage.path())?;
         assert_eq!(manifest.outputs.len(),4);
-        fs::write(prepared.stage.path().join(&manifest.inputs[0].source_snapshot_path),b"tampered")?;
+        fs::write(prepared.stage.path().join(manifest.inputs[0].snapshot_path()?),b"tampered")?;
         assert!(manifest.verify(prepared.stage.path()).is_err());
         Ok(())
     }

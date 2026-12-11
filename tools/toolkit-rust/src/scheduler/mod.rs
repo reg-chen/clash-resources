@@ -92,8 +92,9 @@ fn invoke(task:Task,operation:&str,mut parameters:Vec<(OsString,OsString)>)->Res
 /// The caller must use the complete packaged toolkit, not a development test binary.
 pub fn install(schedule:&Schedule)->Result<String>{
     let parameters=schedule.parameters()?;
-    let exe=std::env::current_exe()?;
-    ensure!(!cfg!(debug_assertions) && exe.file_name().and_then(OsStr::to_str).is_some_and(|n|n.eq_ignore_ascii_case("VPN-Network-Toolkit.exe")),"請使用打包後的 VPN-Network-Toolkit.exe 安裝排程。");
+    // The running portable artifact can have any filename. The installed
+    // scheduler copy retains the stable name, and SHA256 is checked by COM adapter.
+    ensure!(cfg!(feature="gui") && !cfg!(debug_assertions),"請使用 Actions 提供的完整 Toolkit EXE 安裝排程（非 Debug/Core 測試版本）。");
     invoke(schedule.task(),"install",parameters)
 }
 

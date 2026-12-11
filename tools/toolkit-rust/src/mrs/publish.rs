@@ -220,6 +220,7 @@ fn publish_with(stage:&Path,root:&Path,paths:&[String],work:&Path,mut apply:impl
 }
 
 pub fn publish(stage:&Path,root:&Path,paths:&[String],work:&Path)->Result<usize>{
+    ensure!(paths.iter().all(|p|OUTPUTS.contains(&p.as_str())||["local-mrs.yaml","mrs-overlap.md","mrs-skipped.md",".local-mrs"].contains(&p.as_str())),"Private MRS metadata must not be published to output directory");
     publish_with(stage,root,paths,work,replace)
 }
 
