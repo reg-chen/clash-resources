@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="zh-Hant"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>VPN Network Toolkit</title><link rel="stylesheet" href="style.css"><script src="app.js" defer></script></head>
+<body>
+<header><strong>VPN Network Toolkit</strong><span id="app-status" role="status">載入中</span></header>
+<nav aria-label="功能"><button data-tab="warp" class="selected">VPN Provider · WARP</button><button data-tab="mrs">MRS 規則</button></nav>
+<main>
+<section id="warp" class="page">
+<h2>Cloudflare WARP</h2>
+<div class="form-grid"><label for="warp-dir">輸出目錄</label><input id="warp-dir" placeholder="P:\Clash"></div>
+<p class="muted">WireGuard · 產出 providers/warp.yaml</p>
+<div class="actions"><button class="primary" id="warp-run">執行</button><button data-schedule="warp">安裝／管理排程</button></div>
+</section>
+<section id="mrs" class="page" hidden>
+<h2>本機 MRS 建置</h2>
+<div class="form-grid"><label for="mrs-dir">Clash 根目錄</label><input id="mrs-dir"><label for="mrs-exe">備援 EXE</label><input id="mrs-exe" placeholder="自動偵測；選填備援路徑"></div>
+<div class="toolbar"><h3>情報來源</h3><button id="select-all">全選</button><button id="clear-all">清除</button></div>
+<div id="sources"></div>
+<p class="muted">本機建置；不會上傳規則。既有 HTTP provider 須先切換為 file。</p>
+<div class="actions"><button class="primary" id="mrs-run">立即建置</button><button id="mrs-save">儲存設定</button><button data-schedule="mrs">安裝／管理排程</button></div>
+</section>
+<section class="log-panel"><div class="toolbar"><h3>Log</h3><button id="clear-log">清除</button></div><pre id="log" role="log" aria-live="polite"></pre></section>
+</main>
+<dialog id="schedule-dialog">
+<form id="schedule-form">
+<h2 id="schedule-title">工作排程</h2><p class="muted">由 Windows 工作排程執行，不需要開啟 GUI。</p>
+<p id="schedule-status" role="status"></p>
+<div class="form-grid" id="schedule-fields"></div>
+<p id="schedule-hint" class="muted"></p>
+<div class="actions dialog-actions"><button type="submit" class="primary">安裝／更新排程</button><button type="button" id="schedule-remove" class="danger">移除排程</button><button type="button" id="schedule-close">關閉</button></div>
+<p id="schedule-result" role="status"></p>
+</form>
+</dialog>
+<dialog id="confirm-dialog"><h2 id="confirm-title"></h2><p id="confirm-text"></p><div class="actions dialog-actions"><button id="confirm-yes" class="primary">確定</button><button id="confirm-no">取消</button></div></dialog>
+</body></html>

@@ -42,20 +42,39 @@ pub fn notify_warp(profile: &Map<String, Value>) -> bool {
     profile.get("notify_warp_controller").and_then(Value::as_bool).unwrap_or(false)
 }
 
+pub fn settings_path() -> Result<PathBuf> {
+    Ok(roaming_root()?.join("settings.json"))
+}
+pub fn load_settings() -> Result<Map<String, Value>> {
+    let current=settings_path()?;
+    let legacy=roaming_root()?.parent().context("Missing profile parent")?.join("VPN-Mihomo-Generator/settings.json");
+    let path=if current.exists()||!legacy.is_file(){current}else{legacy};
+    match fs::read(path){
+        Ok(raw)=>Ok(serde_json::from_slice(&raw).context("Invalid settings.json")?),
+        Err(e) if e.kind()==std::io::ErrorKind::NotFound=>Ok(Map::new()),
+        Err(e)=>Err(e.into())
+    }
+}
+pub fn write_json(path:&Path,data:&Map<String,Value>)->Result<()>{
+    let dir=path.parent().context("Settings directory missing")?;
+    fs::create_dir_all(dir)?;
+    let mut temp=tempfile::NamedTempFile::new_in(dir)?;
+    serde_json::to_writer_pretty(&mut temp,data)?;
+    temp.flush()?;
+    temp.as_file().sync_all()?;
+    temp.persist(path).map_err(|e|e.error)?;
+    Ok(())
+}
+pub fn save_settings(data:&Map<String,Value>)->Result<()>{
+    write_json(&settings_path()?,data)
+}
 pub fn save_controller_settings(path: &Path, mrs: bool, warp: bool, url: &str, secret: &str) -> Result<()> {
     let mut profile = load_profile(path)?;
     profile.insert("notify_controller".into(), Value::Bool(mrs));
     profile.insert("notify_warp_controller".into(), Value::Bool(warp));
     profile.insert("controller_url".into(), Value::String(controller::normalize_url(url)?));
     profile.insert("controller_secret_dpapi".into(), Value::String(credentials::protect_secret(secret)?));
-    let dir = path.parent().context("Profile directory missing")?;
-    fs::create_dir_all(dir)?;
-    let mut temp = tempfile::NamedTempFile::new_in(dir)?;
-    serde_json::to_writer_pretty(&mut temp, &profile)?;
-    temp.flush()?;
-    temp.as_file().sync_all()?;
-    temp.persist(path).map_err(|e| e.error)?;
-    Ok(())
+    write_json(path,&profile)
 }
 
 #[cfg(test)]

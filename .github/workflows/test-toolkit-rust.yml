@@ -36,3 +36,9 @@ jobs:
         run: rustc --version
       - name: Build and test core
         run: cargo test --all-targets
+      - name: Check frontend syntax
+        run: node --check ui/app.js
+      - name: Build GUI-enabled toolkit
+        run: cargo build --features gui
+      - name: Verify GUI-enabled headless dispatch
+        run: cargo test --features gui --test cli

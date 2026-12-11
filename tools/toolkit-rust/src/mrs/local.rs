@@ -37,6 +37,13 @@ fn resolve_root(path:&Path)->Result<PathBuf>{
     Ok(root)
 }
 
+pub fn takeover_required(directory:&str)->Result<Option<PathBuf>>{
+    let root=resolve_root(&compiler::expand_home(directory))?;
+    if !root.join(".local-mrs").is_file() && merge::OUTPUTS.iter().any(|p|root.join(p).exists()){
+        Ok(Some(root))
+    }else{Ok(None)}
+}
+
 pub fn validate(profile:&Map<String,Value>)->Result<Validated>{
     validate_with_output(profile,None)
 }

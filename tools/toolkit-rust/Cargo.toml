@@ -4,7 +4,15 @@ version = "0.1.0"
 edition = "2021"
 publish = false
 
+[features]
+default = []
+gui = ["dep:tauri", "dep:tauri-build", "tauri/custom-protocol"]
+
+[build-dependencies]
+tauri-build = { version = "2", optional = true }
+
 [dependencies]
+tauri = { version = "2", optional = true }
 anyhow = "1"
 base64 = "0.22"
 chrono = { version = "0.4", default-features = false, features = ["clock"] }

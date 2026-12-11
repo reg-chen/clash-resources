@@ -1,0 +1,11 @@
+{
+  "identifier": "main",
+  "description": "Local toolkit window; log events only",
+  "windows": [
+    "main"
+  ],
+  "permissions": [
+    "core:event:allow-listen",
+    "core:event:allow-unlisten"
+  ]
+}

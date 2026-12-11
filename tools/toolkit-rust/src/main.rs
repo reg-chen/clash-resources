@@ -1,3 +1,6 @@
+#![cfg_attr(all(windows, feature = "gui", not(debug_assertions)), windows_subsystem = "windows")]
+#[cfg(feature = "gui")]
+mod gui;
 use clap::Parser;
 use std::{path::PathBuf,time::Duration};
 use vpn_network_toolkit_core::{mrs,providers::warp};
@@ -45,6 +48,10 @@ fn elevated_dispatch()->Option<i32>{
 }
 fn main()->std::process::ExitCode{
     if let Some(code)=elevated_dispatch(){return std::process::ExitCode::from(code as u8);}
+    #[cfg(feature = "gui")]
+    if std::env::args_os().len()==1{
+        return match gui::run(){Ok(())=>std::process::ExitCode::SUCCESS,Err(e)=>{eprintln!("{e:#}");std::process::ExitCode::FAILURE}};
+    }
     let args=Args::parse();
     let code=if args.mrs{mrs::local::run_cli(args.out_dir.as_deref())}else{
         let root=args.out_dir.unwrap_or_else(||PathBuf::from(r"P:\Clash"));
