@@ -27,3 +27,15 @@ main{min-height:0;min-width:0;overflow:hidden;padding:14px;gap:8px}
 #schedule-status,#schedule-result{white-space:pre-wrap;overflow-wrap:anywhere;font-size:13px}
 dialog{max-height:calc(100vh - 32px);overflow:auto}
 @media(max-height:650px){header{padding:8px 16px}nav{padding-bottom:6px}main{margin-bottom:8px;padding:10px}.page .form-grid{gap:3px 10px}.page input,.page select,.page button{padding:4px 8px}.page h2{margin-bottom:6px}.page>.actions{margin-top:6px}.log-panel{min-height:66px}}
+
+#sources{grid-template-columns:minmax(0,1fr);align-content:start}
+.source-row{display:flex;align-items:center;gap:6px;min-width:0}
+.source-row label{flex:1;min-width:0}
+.source-row label span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.source-row button{flex-shrink:0;padding:4px 8px}
+#provider-auth{flex-wrap:wrap}
+#provider-auth>input{flex:1 1 110px}
+#backup-password-fields{margin-top:10px}
+#mrs>.toolbar{flex-wrap:wrap}
+#source-dialog,#settings-dialog{width:min(650px,92vw)}
+

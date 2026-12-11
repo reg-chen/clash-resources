@@ -43,15 +43,26 @@ impl Groups {
 
 pub trait Converter {
     fn convert(&self, behavior: &str, source: &Path, target: &Path, sink: &mut dyn Sink) -> Result<()>;
+    fn decode(&self, _behavior:&str, _source:&Path, _target:&Path, _sink:&mut dyn Sink)->Result<()> {
+        anyhow::bail!("This converter cannot decode MRS")
+    }
 }
 
 pub struct ExternalConverter<'a> { pub executable: &'a Path }
 
 impl Converter for ExternalConverter<'_> {
     fn convert(&self, behavior: &str, source: &Path, target: &Path, sink: &mut dyn Sink) -> Result<()> {
+        self.transform(behavior,"text",source,target,sink)
+    }
+    fn decode(&self, behavior:&str, source:&Path,target:&Path,sink:&mut dyn Sink)->Result<()> {
+        self.transform(behavior,"mrs",source,target,sink)
+    }
+}
+impl ExternalConverter<'_> {
+    fn transform(&self, behavior:&str, format:&str,source:&Path,target:&Path,sink:&mut dyn Sink)->Result<()> {
         ensure!(self.executable.is_absolute() && self.executable.is_file(), "Compiler must be an absolute executable path");
         let mut command = Command::new(self.executable);
-        command.args(["convert-ruleset", behavior, "text"]).arg(source).arg(target);
+        command.args(["convert-ruleset", behavior, format]).arg(source).arg(target);
         #[cfg(windows)]
         {
             use std::os::windows::process::CommandExt;

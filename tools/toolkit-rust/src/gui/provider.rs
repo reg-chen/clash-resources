@@ -12,13 +12,14 @@ use zeroize::Zeroizing;
 pub(super) struct ProviderForm{
     provider:String,openvpn:bool,wireguard:bool,udp_zip:PathBuf,tcp_zip:PathBuf,out_dir:PathBuf,
     username:String,password:String,single_file:bool,exclude_streaming:bool,safe_paths:bool,
+    #[serde(default)] remember_credentials:bool,
 }
 struct EventLog(AppHandle);
 impl Sink for EventLog{
     fn emit(&mut self,s:&str)->Result<()>{let _=self.0.emit("toolkit-log",json!({"scope":"provider","message":s}));Ok(())}
 }
 fn zip(path:&Path)->bool{path.is_file()&&path.extension().and_then(|s|s.to_str()).is_some_and(|s|s.eq_ignore_ascii_case("zip"))}
-fn persist(form:&ProviderForm)->Result<()>{
+fn persist(form:&ProviderForm,username:&str,password:&str)->Result<()>{
     let mut config=settings::load_settings()?;
     config.insert("provider".into(),json!(form.provider));
     let providers=config.entry("providers").or_insert_with(||json!({})).as_object_mut().context("Invalid provider settings")?;
@@ -28,9 +29,45 @@ fn persist(form:&ProviderForm)->Result<()>{
         "openvpn":form.openvpn,"wireguard":form.wireguard,"single_file":form.single_file,
         "exclude_streaming":form.exclude_streaming
     }))?);
-    // Never persist account credentials or consent to modify HKLM.
-    entry.remove("username");entry.remove("password");entry.remove("safe_paths");
+    // Never persist plaintext credentials or consent to modify HKLM.
+    entry.remove("safe_paths");
+    settings::set_account(entry,form.provider!="warp"&&form.remember_credentials,username,password)?;
     settings::save_settings(&config)
+}
+#[tauri::command]
+pub(super) async fn save_provider(mut form:ProviderForm)->Reply<()>{
+    blocking(move||{
+        let user=Zeroizing::new(std::mem::take(&mut form.username));
+        let pass=Zeroizing::new(std::mem::take(&mut form.password));
+        ensure!(matches!(form.provider.as_str(),"pia"|"surfshark"|"warp"),"未知 VPN 供應商");
+        persist(&form,&user,&pass)
+    }).await
+}
+#[tauri::command]
+pub(super) async fn forget_account(provider:String)->Reply<()>{
+    blocking(move||{
+        ensure!(matches!(provider.as_str(),"pia"|"surfshark"),"Unknown account provider");
+        let mut config=settings::load_settings()?;
+        settings::set_account(settings::provider_entry(&mut config,&provider)?,false,"","")?;
+        settings::save_settings(&config)
+    }).await
+}
+#[tauri::command]
+pub(super) async fn load_accounts()->Reply<Value>{
+    blocking(||{
+        let config=settings::load_settings()?;
+        let mut accounts=serde_json::Map::new();
+        for name in ["pia","surfshark"]{
+            if let Some(entry)=config.get("providers").and_then(|p|p.get(name)){
+                let account=match settings::read_account(entry){
+                    Ok((user,pass))=>json!({"username":user.as_str(),"password":pass.as_str()}),
+                    Err(_)=>json!({"warning":"已儲存帳密無法解密，請重新輸入。"})
+                };
+                accounts.insert(name.into(),account);
+            }
+        }
+        Ok(Value::Object(accounts))
+    }).await
 }
 #[tauri::command]
 pub(super) async fn generate_provider(app:AppHandle,mut form:ProviderForm)->Reply<Value>{
@@ -49,7 +86,7 @@ pub(super) async fn generate_provider(app:AppHandle,mut form:ProviderForm)->Repl
         if form.provider=="pia"&&form.wireguard||form.provider=="surfshark"&&form.openvpn{
             ensure!(!username.trim().is_empty()&&!password.is_empty(),"請輸入 VPN 帳號與密碼");
         }
-        persist(&form)?;
+        persist(&form,&username,&password)?;
         let mut log=EventLog(app.clone());
         let mut pending=Vec::new();
         let mut warnings=Vec::new();

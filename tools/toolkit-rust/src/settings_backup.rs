@@ -1,0 +1,214 @@
+//! Versioned portable settings. Native DPAPI ciphertext never crosses machines.
+use anyhow::{ensure,Context,Result};
+use base64::{engine::general_purpose::STANDARD,Engine};
+use ring::{aead,pbkdf2,rand::{SecureRandom,SystemRandom}};
+use serde_json::{json,Map,Value};
+use std::{fs,io::Read,num::NonZeroU32,path::Path};
+use zeroize::Zeroizing;
+use crate::{settings,credentials,controller,mrs::source,doh};
+
+const KIND:&str="vpn-network-toolkit-settings";
+const SOURCES:&str="vpn-network-toolkit-mrs-sources";
+const ALGORITHM:&str="PBKDF2-HMAC-SHA256/AES-256-GCM";
+const AAD:&[u8]=b"vpn-network-toolkit-settings/v1";
+const ITERATIONS:u32=600_000;
+const MAX:u64=8*1024*1024;
+const NAMES:[&str;3]=["pia","surfshark","warp"];
+
+fn key(password:&str,salt:&[u8])->Result<aead::LessSafeKey>{
+    ensure!(!password.is_empty() && password.len()<=4096,"請輸入有效的備份密碼");
+    let mut raw=Zeroizing::new([0u8;32]);
+    pbkdf2::derive(pbkdf2::PBKDF2_HMAC_SHA256,NonZeroU32::new(ITERATIONS).unwrap(),salt,password.as_bytes(),&mut raw[..]);
+    Ok(aead::LessSafeKey::new(aead::UnboundKey::new(&aead::AES_256_GCM,&raw[..]).map_err(|_|anyhow::anyhow!("Invalid encryption key"))?))
+}
+fn seal(value:&Value,password:&str)->Result<Value>{
+    let random=SystemRandom::new();
+    let mut salt=[0u8;16];let mut nonce=[0u8;12];
+    random.fill(&mut salt).map_err(|_|anyhow::anyhow!("Cannot obtain random salt"))?;
+    random.fill(&mut nonce).map_err(|_|anyhow::anyhow!("Cannot obtain random nonce"))?;
+    let key=key(password,&salt)?;
+    let mut bytes=Zeroizing::new(serde_json::to_vec(value)?);
+    key.seal_in_place_append_tag(aead::Nonce::assume_unique_for_key(nonce),aead::Aad::from(AAD),&mut *bytes)
+        .map_err(|_|anyhow::anyhow!("Backup encryption failed"))?;
+    Ok(json!({"kind":KIND,"schema_version":1,"encryption":ALGORITHM,"iterations":ITERATIONS,
+        "salt":STANDARD.encode(salt),"nonce":STANDARD.encode(nonce),"ciphertext":STANDARD.encode(&bytes[..])}))
+}
+fn check(value:&Value,kind:&str)->Result<()>{
+    ensure!(value["kind"]==kind && value["schema_version"]==1,"不支援的備份格式或版本");
+    Ok(())
+}
+fn open(value:Value,password:&str)->Result<Value>{
+    check(&value,KIND)?;
+    if value.get("encryption").is_none(){return Ok(value);}
+    ensure!(value["encryption"]==ALGORITHM && value["iterations"]==ITERATIONS,"不支援的備份加密參數");
+    let decode=|k:&str|->Result<Vec<u8>>{Ok(STANDARD.decode(value[k].as_str().context("Invalid encrypted backup")?)?)};
+    let salt=decode("salt")?;let nonce:[u8;12]=decode("nonce")?.try_into().map_err(|_|anyhow::anyhow!("Invalid backup nonce"))?;
+    ensure!(salt.len()==16,"Invalid backup salt");
+    let mut raw=Zeroizing::new(decode("ciphertext")?);
+    let plain=key(password,&salt)?.open_in_place(aead::Nonce::assume_unique_for_key(nonce),aead::Aad::from(AAD),&mut raw[..])
+        .map_err(|_|anyhow::anyhow!("備份密碼錯誤或檔案已損毀"))?;
+    let result=serde_json::from_slice(plain)?;
+    check(&result,KIND)?;
+    Ok(result)
+}
+fn read(path:&Path)->Result<Value>{
+    let mut bytes=Zeroizing::new(Vec::new());
+    fs::File::open(path)?.take(MAX+1).read_to_end(&mut bytes)?;
+    ensure!((bytes.len() as u64)<=MAX,"備份檔案過大");
+    Ok(serde_json::from_slice(&bytes).context("Invalid JSON backup")?)
+}
+fn write(path:&Path,value:&Value)->Result<()>{
+    for internal in [settings::profile_path()?,settings::settings_path()?] {
+        ensure!(path!=internal && !(path.exists() && internal.exists() && dunce::canonicalize(path)?==dunce::canonicalize(internal)?),"不能覆寫 Toolkit 內部設定檔");
+    }
+    let bytes=Zeroizing::new(serde_json::to_vec_pretty(value)?);
+    ensure!((bytes.len() as u64)<=MAX,"備份檔案過大");
+    source::atomic_write(path,&bytes)
+}
+fn copy_fields(object:&Map<String,Value>,strings:&[&str],booleans:&[&str])->Result<Map<String,Value>>{
+    let mut result=Map::new();
+    for &k in strings {if let Some(v)=object.get(k){ensure!(v.as_str().is_some_and(|s|s.len()<=16384&&!s.contains('\0')),"Invalid string setting: {k}");result.insert(k.into(),v.clone());}}
+    for &k in booleans {if let Some(v)=object.get(k){ensure!(v.is_boolean(),"Invalid boolean setting: {k}");result.insert(k.into(),v.clone());}}
+    Ok(result)
+}
+fn portable_profile(profile:&Map<String,Value>)->Result<Map<String,Value>>{
+    let mut p=copy_fields(profile,&["directory","mihomo","controller_url"],&["notify_controller","notify_warp_controller"])?;
+    p.insert("notify_controller".into(),json!(settings::notify_mrs(profile)));
+    p.insert("notify_warp_controller".into(),json!(settings::notify_warp(profile)));
+    let hours=profile.get("hours").and_then(Value::as_u64).filter(|n|(1..=744).contains(n)).context("Invalid MRS hours")?;
+    p.insert("hours".into(),json!(hours));
+    p.insert("sources".into(),json!(source::profile_definitions(profile.get("sources").context("Missing sources")?)?));
+    let url=controller::normalize_url(p.get("controller_url").and_then(Value::as_str).unwrap_or(controller::DEFAULT_URL))?;
+    p.insert("controller_url".into(),json!(url));
+    Ok(p)
+}
+fn portable_settings(config:&Map<String,Value>)->Result<Map<String,Value>>{
+    let mut result=copy_fields(config,&["provider"],&[])?;
+    if let Some(name)=result.get("provider"){ensure!(name.as_str().is_some_and(|s|NAMES.contains(&s)),"Unknown provider");}
+    let mut providers=Map::new();
+    if let Some(all)=config.get("providers") {
+        let all=all.as_object().context("Invalid providers")?;
+        for name in NAMES {
+            if let Some(entry)=all.get(name) {
+                let entry=entry.as_object().context("Invalid provider settings")?;
+                providers.insert(name.into(),Value::Object(copy_fields(entry,&["udp_zip","tcp_zip","out_dir"],&["openvpn","wireguard","single_file","exclude_streaming"])?));
+            }
+        }
+    }
+    result.insert("providers".into(),Value::Object(providers));
+    if let Some(d)=config.get("doh") {
+        let mut d=copy_fields(d.as_object().context("Invalid DoH settings")?,&["cert_root","host"],&[])?;
+        if let Some(host)=d.get("host").and_then(Value::as_str){let host=doh::normalize_host(host)?;d.insert("host".into(),json!(host));}
+        result.insert("doh".into(),Value::Object(d));
+    }
+    if let Some(w)=config.get("warp_schedule") {
+        let mode=w["mode"].as_str().filter(|s|matches!(*s,"monthly"|"daily"|"interval")).context("Invalid WARP schedule mode")?;
+        let time=w["time"].as_str().context("Invalid WARP schedule time")?;
+        let b=time.as_bytes();
+        ensure!(b.len()==5 && b[2]==b':' && b[..2].iter().all(u8::is_ascii_digit) && b[3..].iter().all(u8::is_ascii_digit) && time[..2].parse::<u8>().is_ok_and(|v|v<24) && time[3..].parse::<u8>().is_ok_and(|v|v<60),"Invalid WARP schedule time");
+        let interval=w["interval"].as_u64().filter(|v|(1..=365).contains(v)).context("Invalid WARP schedule interval")?;
+        result.insert("warp_schedule".into(),json!({"mode":mode,"time":time,"interval":interval}));
+    }
+    Ok(result)
+}
+pub fn export_settings(path:&Path,include_accounts:bool,include_controller:bool,password:Option<&str>)->Result<()>{
+    let profile=settings::load_profile(&settings::profile_path()?)?;
+    let config=settings::load_settings()?;
+    let mut payload=json!({"kind":KIND,"schema_version":1,"profile":portable_profile(&profile)?,"settings":portable_settings(&config)?});
+    if include_accounts {
+        let mut accounts=Map::new();
+        for name in ["pia","surfshark"] {
+            if let Some(entry)=config.get("providers").and_then(|p|p.get(name)){
+                if entry["remember_credentials"]==true {
+                    let (user,pass)=settings::read_account(entry)?;
+                    accounts.insert(name.into(),json!({"username":user.as_str(),"password":pass.as_str()}));
+                }
+            }
+        }
+        payload["accounts"]=Value::Object(accounts);
+    }
+    if include_controller {
+        let secret=credentials::unprotect_secret(profile.get("controller_secret_dpapi").and_then(Value::as_str).unwrap_or(""))?;
+        payload["controller_secret"]=json!(secret.as_str());
+    }
+    match password {Some(p)=>write(path,&seal(&payload,p)?),None=>write(path,&payload)}
+}
+pub fn encrypted(path:&Path)->Result<bool>{let v=read(path)?;check(&v,KIND)?;Ok(v.get("encryption").is_some())}
+pub fn import_settings(path:&Path,password:&str)->Result<()>{
+    let payload=open(read(path)?,password)?;
+    ensure!(payload.get("encryption").is_none(),"Nested encrypted backup");
+    let mut p=portable_profile(payload["profile"].as_object().context("Missing MRS profile")?)?;
+    let mut config=portable_settings(payload["settings"].as_object().context("Missing settings")?)?;
+    let profile_path=settings::profile_path()?;
+    let config_path=settings::settings_path()?;
+    let old_profile=settings::load_profile(&profile_path)?;
+    let old_config=settings::load_settings()?;
+    // Never import machine-specific takeover consent. Preserve only existing consent for the same directory.
+    if p.get("directory")==old_profile.get("directory") {
+        if let Some(v)=old_profile.get("takeover_root"){p.insert("takeover_root".into(),v.clone());}
+    }
+    if let Some(secret)=payload.get("controller_secret"){
+        p.insert("controller_secret_dpapi".into(),json!(credentials::protect_secret(secret.as_str().context("Invalid Controller Secret")?)?));
+    }else if let Some(v)=old_profile.get("controller_secret_dpapi"){p.insert("controller_secret_dpapi".into(),v.clone());}
+    let accounts=payload.get("accounts").map(|v|v.as_object().context("Invalid accounts")).transpose()?;
+    if let Some(a)=accounts{ensure!(a.keys().all(|k|matches!(k.as_str(),"pia"|"surfshark")),"Unknown account provider");}
+    for name in ["pia","surfshark"]{
+        let entry=settings::provider_entry(&mut config,name)?;
+        if let Some(account)=accounts.and_then(|a|a.get(name)){
+            let user=account["username"].as_str().context("Invalid username")?;
+            let pass=account["password"].as_str().context("Invalid password")?;
+            settings::set_account(entry,true,user,pass)?;
+        }else if let Some(old)=old_config.get("providers").and_then(|p|p.get(name)){
+            for k in ["remember_credentials","username_dpapi","password_dpapi"]{if let Some(v)=old.get(k){entry.insert(k.into(),v.clone());}}
+        }
+    }
+    // Validate and encrypt every field before touching either local file. The
+    // scheduler reads the profile only; publish it last and roll back settings on failure.
+    let old_raw=match fs::read(&config_path){Ok(raw)=>Some(raw),Err(e) if e.kind()==std::io::ErrorKind::NotFound=>None,Err(e)=>return Err(e.into())};
+    settings::write_json(&config_path,&config)?;
+    if let Err(error)=settings::write_json(&profile_path,&p){
+        let rollback=match old_raw {Some(raw)=>source::atomic_write(&config_path,&raw),None=>fs::remove_file(&config_path).map_err(Into::into)};
+        rollback.context("設定匯入失敗，且無法回復原設定")?;
+        return Err(error);
+    }
+    Ok(())
+}
+pub fn export_sources(path:&Path,sources:&Value)->Result<()>{
+    write(path,&json!({"kind":SOURCES,"schema_version":1,"sources":source::profile_definitions(sources)?}))
+}
+pub fn import_sources(path:&Path)->Result<Vec<Map<String,Value>>>{
+    let value=read(path)?;
+    if value.is_array(){return source::profile_definitions(&value);}
+    check(&value,SOURCES)?;
+    source::profile_definitions(&value["sources"])
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn authenticated_portable_backup()->Result<()>{
+        let value=json!({"kind":KIND,"schema_version":1,"accounts":{"pia":{"username":"測試","password":"secret"}}});
+        let encrypted=seal(&value,"password")?;
+        assert!(!encrypted.to_string().contains("secret"));
+        assert_eq!(open(encrypted.clone(),"password")?,value);
+        assert!(open(encrypted.clone(),"wrong").is_err());
+        let mut bad=encrypted;
+        let mut data=STANDARD.decode(bad["ciphertext"].as_str().unwrap())?;data[0]^=1;
+        bad["ciphertext"]=json!(STANDARD.encode(data));
+        assert!(open(bad,"password").is_err());
+        Ok(())
+    }
+    #[test]
+    fn portable_fields_exclude_secrets_and_consent()->Result<()>{
+        let mut p=settings::default_profile()?;
+        p.insert("controller_secret_dpapi".into(),json!("cipher"));
+        p.insert("takeover_root".into(),json!("path"));
+        let p=portable_profile(&p)?;
+        assert!(!p.contains_key("controller_secret_dpapi")&&!p.contains_key("takeover_root"));
+        let config=serde_json::from_value(json!({"providers":{"pia":{"username":"plain","password_dpapi":"cipher","remember_credentials":true,"safe_paths":true,"openvpn":true}}}))?;
+        let result=portable_settings(&config)?;
+        assert_eq!(result["providers"]["pia"],json!({"openvpn":true}));
+        Ok(())
+    }
+}

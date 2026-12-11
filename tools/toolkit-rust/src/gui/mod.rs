@@ -18,12 +18,13 @@ async fn blocking<T:Send+'static>(work:impl FnOnce()->Result<T>+Send+'static)->R
 }
 
 #[derive(Clone,Deserialize,Serialize)]
-struct MrsSettings{directory:String,mihomo:String,sources:Vec<String>,hours:u32}
-fn profile_with(form:&MrsSettings,confirmed_root:Option<&str>)->Result<Map<String,Value>>{
+struct MrsSettings{directory:String,mihomo:String,sources:Vec<Map<String,Value>>,hours:u32}
+fn profile_with(form:&MrsSettings,confirmed_root:Option<&str>,build:bool)->Result<Map<String,Value>>{
     let mut profile=settings::load_profile(&settings::profile_path()?)?;
     profile.insert("directory".into(),json!(form.directory.trim()));
     profile.insert("mihomo".into(),json!(form.mihomo.trim()));
-    profile.insert("sources".into(),json!(form.sources));
+    profile.insert("sources".into(),json!(mrs::source::profile_definitions(&json!(form.sources))?));
+    ensure!((1..=744).contains(&form.hours),"Invalid MRS hours");
     profile.insert("hours".into(),json!(form.hours));
     if let Some(root)=mrs::local::takeover_required(form.directory.trim())?{
         let root=root.to_str().context("Invalid output path encoding")?;
@@ -31,18 +32,18 @@ fn profile_with(form:&MrsSettings,confirmed_root:Option<&str>)->Result<Map<Strin
         ensure!(already||confirmed_root==Some(root),"未確認接管既有 MRS。");
         profile.insert("takeover_root".into(),json!(root));
     }
-    mrs::local::validate(&profile)?;
+    if build {mrs::local::validate(&profile)?;}
     Ok(profile)
 }
 #[tauri::command]
 async fn initial_state()->Reply<Value>{
     blocking(||{
-        let profile=settings::load_profile(&settings::profile_path()?)?;
+        let profile=settings::initialize_profile()?;
         let config=settings::load_settings()?;
-        let catalog:Vec<_>=mrs::source::catalog()?.into_iter().map(|s|json!({"name":s.name(),"distribution":if s.local_only(){"local"}else{"public"}})).collect();
+        let catalog=mrs::source::default_definitions()?;
         let providers:Map<String,Value>=["pia","surfshark","warp"].into_iter().map(|name|{
             let old=config.get("providers").and_then(|p|p.get(name));
-            let fields:Map<String,Value>=["udp_zip","tcp_zip","out_dir","openvpn","wireguard","single_file","exclude_streaming"].into_iter().filter_map(|key|old.and_then(|v|v.get(key)).map(|v|(key.to_owned(),v.clone()))).collect();
+            let fields:Map<String,Value>=["udp_zip","tcp_zip","out_dir","openvpn","wireguard","single_file","exclude_streaming","remember_credentials"].into_iter().filter_map(|key|old.and_then(|v|v.get(key)).map(|v|(key.to_owned(),v.clone()))).collect();
             (name.to_owned(),Value::Object(fields))
         }).collect();
         // Send only the fields the GUI needs. DPAPI ciphertext and unknown keys remain native.
@@ -72,14 +73,14 @@ async fn mrs_takeover(directory:String)->Reply<Option<String>>{
 #[tauri::command]
 async fn save_mrs(form:MrsSettings,confirmed_root:Option<String>)->Reply<()>{
     blocking(move||{
-        let profile=profile_with(&form,confirmed_root.as_deref())?;
+        let profile=profile_with(&form,confirmed_root.as_deref(),false)?;
         settings::write_json(&settings::profile_path()?,&profile)
     }).await
 }
 #[tauri::command]
 async fn build_mrs(app:AppHandle,form:MrsSettings,confirmed_root:Option<String>)->Reply<Value>{
     blocking(move||{
-        let profile=profile_with(&form,confirmed_root.as_deref())?;
+        let profile=profile_with(&form,confirmed_root.as_deref(),true)?;
         settings::write_json(&settings::profile_path()?,&profile)?;
         let outcome=mrs::local::run(Some(profile),|message|{let _=app.emit("toolkit-log",json!({"scope":"mrs","message":message}));})?;
         Ok(json!({"root":outcome.root,"pending":outcome.pending}))
@@ -95,7 +96,7 @@ enum ScheduleForm{
 async fn schedule_install(request:ScheduleForm)->Reply<String>{
     blocking(move||match request{
         ScheduleForm::Mrs{form,confirmed_root}=>{
-            let profile=profile_with(&form,confirmed_root.as_deref())?;
+            let profile=profile_with(&form,confirmed_root.as_deref(),true)?;
             settings::write_json(&settings::profile_path()?,&profile)?;
             scheduler::install(&scheduler::Schedule::Mrs{hours:form.hours})
         },
@@ -154,12 +155,45 @@ async fn save_controller(form:ControllerForm)->Reply<()>{
     }).await
 }
 #[tauri::command]
+async fn export_settings(path:PathBuf,include_accounts:bool,include_controller:bool,password:Option<String>)->Reply<()>{
+    blocking(move||{
+        let password=password.map(zeroize::Zeroizing::new);
+        vpn_network_toolkit_core::settings_backup::export_settings(&path,include_accounts,include_controller,password.as_ref().map(|p|p.as_str()))
+    }).await
+}
+#[tauri::command]
+async fn settings_encrypted(path:PathBuf)->Reply<bool>{
+    blocking(move||vpn_network_toolkit_core::settings_backup::encrypted(&path)).await
+}
+#[tauri::command]
+async fn import_settings(path:PathBuf,password:String)->Reply<()>{
+    blocking(move||{
+        let password=zeroize::Zeroizing::new(password);
+        vpn_network_toolkit_core::settings_backup::import_settings(&path,&password)
+    }).await
+}
+#[tauri::command]
+async fn export_sources(path:PathBuf,sources:Vec<Map<String,Value>>)->Reply<()>{
+    blocking(move||vpn_network_toolkit_core::settings_backup::export_sources(&path,&json!(sources))).await
+}
+#[tauri::command]
+async fn import_sources(path:PathBuf)->Reply<Vec<Map<String,Value>>>{
+    blocking(move||{
+        let sources=vpn_network_toolkit_core::settings_backup::import_sources(&path)?;
+        let profile_path=settings::profile_path()?;
+        let mut profile=settings::load_profile(&profile_path)?;
+        profile.insert("sources".into(),json!(sources));
+        settings::write_json(&profile_path,&profile)?;
+        Ok(sources)
+    }).await
+}
+#[tauri::command]
 fn license_notices()->&'static str{
     include_str!(concat!(env!("OUT_DIR"),"/third-party-licenses.txt"))
 }
 pub fn run()->Result<()>{
     tauri::Builder::default()
-        .invoke_handler(tauri::generate_handler![initial_state,mrs_takeover,save_mrs,build_mrs,schedule_install,schedule_remove,schedule_status,provider::generate_provider,pick_path,controller_settings,save_controller,system::doh_preview,system::doh_generate,system::doh_trust,system::uwp_backup,system::uwp_preview,system::uwp_restore,license_notices])
+        .invoke_handler(tauri::generate_handler![initial_state,mrs_takeover,save_mrs,build_mrs,schedule_install,schedule_remove,schedule_status,provider::generate_provider,provider::save_provider,provider::load_accounts,provider::forget_account,export_settings,settings_encrypted,import_settings,export_sources,import_sources,pick_path,controller_settings,save_controller,system::doh_preview,system::doh_generate,system::doh_trust,system::uwp_backup,system::uwp_preview,system::uwp_restore,license_notices])
         .on_window_event(|window,event|{
             if let tauri::WindowEvent::CloseRequested{api,..}=event{
                 if MUTATION.try_lock().is_err(){

@@ -34,6 +34,21 @@ impl Source {
         ensure!(matches!(dist, Some("public" | "local")), "Unknown source distribution");
         ensure!(!public || !self.local_only(), "Local-only source cannot be published: {name}");
         ensure!(!self.entry.contains_key("target"), "Local build does not publish standalone sources");
+        if self.string("source_type") == "custom" {
+            ensure!(!public, "Custom local source cannot be published");
+            ensure!(name.len() <= 100 && !super::merge::CATEGORIES.iter().any(|c| name == format!("{c}-custom")), "Reserved or oversized source name");
+            let url = reqwest::Url::parse(self.url()).context("Invalid source URL")?;
+            ensure!(url.scheme() == "https" && url.host_str().is_some() && url.username().is_empty()
+                && url.password().is_none() && url.fragment().is_none() && self.url().len() <= 4096
+                && !self.url().chars().any(char::is_whitespace), "Source requires HTTPS without embedded credentials or fragment");
+            ensure!(matches!((self.format(),self.behavior()),
+                ("text" | "yaml" | "mrs", "") | ("text" | "yaml" | "mrs" | "jsonl", "ipcidr") | ("json", "domain-ipcidr")), "Unsupported source format/behavior");
+            ensure!(self.behavior().is_empty() || self.category() == "security", "IPv4 and mixed rules belong to security");
+            if self.url()==SPAMHAUS { ensure!(self.format()=="jsonl" && self.behavior()=="ipcidr", "Invalid Spamhaus feed type"); }
+            if self.url()==FEODO { ensure!(self.format()=="text" && self.behavior()=="ipcidr", "Invalid Feodo feed type"); }
+            if self.url()==FROGEYE { ensure!(self.format()=="text" && self.behavior().is_empty(), "Invalid Frogeye feed type"); }
+            return Ok(());
+        }
         if self.live() {
             let expected = match self.url() {
                 FEODO => ("security-ip-feodo","text","ipcidr",false),
@@ -75,14 +90,71 @@ pub fn catalog() -> Result<Vec<Source>> {
     Ok(sources)
 }
 
-pub fn select(ids: &[String]) -> Result<Vec<Source>> {
-    let requested: HashSet<_> = ids.iter().map(String::as_str).collect();
-    let selected: Vec<_> = catalog()?.into_iter().filter(|s| requested.contains(s.name())).collect();
-    ensure!(selected.len() == requested.len(), "Unknown source selection; update toolkit");
+/// A single editable catalog in the local profile. Legacy name arrays are migrated
+/// without changing their enabled selection. Public Action catalog is unchanged.
+pub fn default_definitions() -> Result<Vec<Map<String,Value>>> {
+    Ok(catalog()?.into_iter().map(|s| {
+        let enabled=!s.local_only();
+        let mut entry=s.entry;
+        entry.insert("enabled".into(),Value::Bool(enabled));
+        entry
+    }).collect())
+}
+pub fn profile_definitions(value:&Value)->Result<Vec<Map<String,Value>>> {
+    let rows=value.as_array().context("Invalid source list")?;
+    ensure!(rows.len() <= 512, "Too many sources");
+    if !rows.is_empty() && rows.iter().all(Value::is_string) {
+        let ids:HashSet<_>=rows.iter().filter_map(Value::as_str).collect();
+        let mut definitions=default_definitions()?;
+        ensure!(ids.len()==rows.len() && ids.iter().all(|id|definitions.iter().any(|s|s["name"].as_str()==Some(*id))), "Unknown or duplicate legacy source");
+        for s in &mut definitions {
+            let enabled=s["name"].as_str().is_some_and(|n|ids.contains(n));
+            s.insert("enabled".into(),Value::Bool(enabled));
+        }
+        return Ok(definitions);
+    }
+    let mut seen=HashSet::new();
+    let mut definitions=Vec::new();
+    for row in rows {
+        let mut entry=row.as_object().context("Invalid source definition")?.clone();
+        ensure!(entry.keys().all(|k|matches!(k.as_str(),"name"|"source"|"format"|"behavior"|"source_type"|"distribution"|"enabled")), "Unknown source field");
+        ensure!(entry.get("enabled").and_then(Value::as_bool).is_some(), "Missing source enabled flag");
+        for key in ["name","source","format"] {
+            ensure!(entry.get(key).and_then(Value::as_str).is_some(), "Missing source field: {key}");
+        }
+        for key in ["behavior","source_type","distribution"] {
+            ensure!(entry.get(key).map_or(true,Value::is_string), "Invalid source field: {key}");
+        }
+        let enabled=entry.remove("enabled").unwrap();
+        let source=Source{entry};
+        source.validate(false)?;
+        ensure!(source.name().len()<=100 && !super::merge::CATEGORIES.iter().any(|c|source.name()==format!("{c}-custom")), "Reserved or oversized source name");
+        ensure!(seen.insert(source.name().to_owned()), "Duplicate source name");
+        let mut entry=source.entry;
+        entry.insert("enabled".into(),enabled);
+        definitions.push(entry);
+    }
+    Ok(definitions)
+}
+pub fn select_profile(value:&Value)->Result<Vec<Source>> {
+    let selected=profile_definitions(value)?.into_iter().filter_map(|mut entry| {
+        (entry.remove("enabled")==Some(Value::Bool(true))).then_some(Source{entry})
+    }).collect::<Vec<_>>();
+    validate_selection(&selected)?;
+    Ok(selected)
+}
+fn validate_selection(selected:&[Source])->Result<()> {
     for category in super::merge::CATEGORIES {
         ensure!(selected.iter().any(|s| s.category() == category && s.behavior() != "ipcidr"), "至少選擇一個 {category} 網域來源。");
     }
     ensure!(selected.iter().any(|s| matches!(s.behavior(),"ipcidr" | "domain-ipcidr")), "至少選擇一個 IPv4 來源。");
+    Ok(())
+}
+pub fn select(ids: &[String]) -> Result<Vec<Source>> {
+    let requested: HashSet<_> = ids.iter().map(String::as_str).collect();
+    let selected: Vec<_> = catalog()?.into_iter().filter(|s| requested.contains(s.name())).collect();
+    ensure!(selected.len() == requested.len(), "Unknown source selection; update toolkit");
+    validate_selection(&selected)?;
     Ok(selected)
 }
 
@@ -216,6 +288,23 @@ mod tests {
         let mut bad = sources[0].clone();
         bad.entry.insert("source".into(),Value::String("https://raw.githubusercontent.com.evil/a/b/c/d".into()));
         assert!(bad.validate(false).is_err());
+        Ok(())
+    }
+    #[test]
+    fn editable_catalog_and_legacy_migration()->Result<()> {
+        let legacy=serde_json::json!(["security-threat","security-ip-hagezi","privacy-native-apple","ads-popup"]);
+        let mut defs=profile_definitions(&legacy)?;
+        assert_eq!(select_profile(&serde_json::json!(defs))?.len(),4);
+        defs.retain(|x|x["name"]!="ads-popup");
+        defs.push(serde_json::from_value(serde_json::json!({"name":"ads-own","source":"https://example.org/list.txt","format":"text","source_type":"custom","enabled":true}))?);
+        let value=serde_json::json!(defs);
+        assert_eq!(select_profile(&value)?.len(),4);
+        let mut bad=defs.last().unwrap().clone();
+        bad.insert("source".into(),serde_json::json!("file:///etc/passwd"));
+        assert!(profile_definitions(&serde_json::json!([bad])).is_err());
+        assert!(profile_definitions(&serde_json::json!([defs.last(),defs.last()])).is_err());
+        assert!(profile_definitions(&serde_json::json!([]))?.is_empty());
+        assert!(select_profile(&serde_json::json!([])).is_err());
         Ok(())
     }
     #[test]

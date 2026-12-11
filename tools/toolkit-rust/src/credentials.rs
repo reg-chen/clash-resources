@@ -26,6 +26,21 @@ pub fn unprotect_secret(value: &str) -> Result<Zeroizing<String>> {
     decode().map_err(|_| anyhow::anyhow!("無法解密 Controller Secret，請重新輸入。"))
 }
 
+/// DPAPI with UTF-8 support for account credentials (not the ASCII-only Controller contract).
+pub fn protect_account(value: &str) -> Result<String> {
+    if value.is_empty() { return Ok(String::new()); }
+    ensure!(value.len() <= 16384 && !value.contains('\0'), "Invalid account credential");
+    Ok(STANDARD.encode(dpapi(value.as_bytes(), false)?))
+}
+pub fn unprotect_account(value: &str) -> Result<Zeroizing<String>> {
+    if value.is_empty() { return Ok(Zeroizing::new(String::new())); }
+    let decode = || -> Result<Zeroizing<String>> {
+        let raw = dpapi(&STANDARD.decode(value)?, true)?;
+        Ok(Zeroizing::new(std::str::from_utf8(&raw)?.to_owned()))
+    };
+    decode().map_err(|_| anyhow::anyhow!("無法解密已儲存帳密，請重新輸入。"))
+}
+
 #[cfg(not(windows))]
 fn dpapi(_: &[u8], _: bool) -> Result<Zeroizing<Vec<u8>>> {
     anyhow::bail!("Secret 的 DPAPI 保存僅支援 Windows。")

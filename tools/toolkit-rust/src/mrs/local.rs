@@ -49,8 +49,7 @@ pub fn validate(profile:&Map<String,Value>)->Result<Validated>{
 }
 
 pub fn validate_with_output(profile:&Map<String,Value>,out_dir:Option<&Path>)->Result<Validated>{
-    let ids:Vec<String>=serde_json::from_value(profile.get("sources").context("Missing sources")?.clone()).context("Invalid source selection")?;
-    let selected=source::select(&ids)?;
+    let selected=source::select_profile(profile.get("sources").context("Missing sources")?)?;
     let hours=profile.get("hours").and_then(Value::as_u64).filter(|h|(1..=744).contains(h)).context("排程間隔必須為 1–744 的整數小時。")? as u32;
     let dir=match out_dir {
         Some(path)=>match path.to_str() {

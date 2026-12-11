@@ -59,7 +59,7 @@ impl Input {
             name: source.name().into(), output_paths, format: source.format().into(),
             source_url: source.url().into(), source_commit_sha: None, pinned_source_url: None,
             source_sha256: digest(raw), source_size_bytes: raw.len() as u64, source_snapshot_path: Some(relative),
-            source_commit_url: None, source_type: if source.live() {"live"} else {"branch"}.into(),
+            source_commit_url: None, source_type: if source.live() || source.entry.get("source_type").and_then(Value::as_str)==Some("custom") {"live"} else {"branch"}.into(),
         };
         source::atomic_write(&stage.join(result.snapshot_path()?),raw)?;
         result.verify(stage)?;

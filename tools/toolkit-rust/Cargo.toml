@@ -28,6 +28,7 @@ url = "2"
 idna = "0.5"
 zeroize = "1"
 sha2 = "0.10"
+ring = "0.17"
 sha1 = "0.10"
 rcgen = { version = "0.13.2", features = ["x509-parser"] }
 x509-parser = { version = "0.16", features = ["verify"] }

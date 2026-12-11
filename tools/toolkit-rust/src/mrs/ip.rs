@@ -83,6 +83,34 @@ pub fn parse_hosts(raw: &[u8], feodo: bool) -> Result<Parsed> {
     Ok(result)
 }
 
+/// User-selected text/YAML IPv4 feeds may contain hosts and CIDRs.
+pub fn parse_networks(raw:&[u8],yaml:bool)->Result<Parsed> {
+    let text=utf8(raw)?;
+    let mut result=Parsed{rules:HashSet::new(),excluded:vec![]};
+    let mut header=!yaml;
+    for line in lines(text) {
+        let line=line.trim();
+        if line.is_empty() || line.starts_with('#') {continue;}
+        if yaml && !header {
+            ensure!(line=="payload:", "Invalid IPv4 YAML payload");
+            header=true;continue;
+        }
+        let line=if yaml {line.strip_prefix('-').context("Invalid IPv4 YAML row")?.trim()} else {line};
+        let line=line.trim_matches(|c|c=='\''||c=='"');
+        if line.contains(':') {result.excluded.push(line.to_owned());continue;}
+        let net=if line.contains('/') {Network::parse(line)?} else {Network::host(line.parse()?)};
+        let first=net.address;let last=net.last();
+        let global=if net.prefix==32 {is_public_host(Ipv4Addr::from(first))} else {
+            net.prefix>=8 && !PRIVATE.iter().any(|&(addr,prefix)|{
+                let reserved=Network{address:addr,prefix};
+                first<=reserved.last() && last>=reserved.address
+            }) && !(first<=SHARED.last() && last>=SHARED.address) && !multicast_reserved(last)
+        };
+        if global {result.rules.insert(net);} else {result.excluded.push(net.to_string());}
+    }
+    ensure!(header&&!result.rules.is_empty(),"No globally routable IPv4 rules");
+    Ok(result)
+}
 pub fn parse_spamhaus(raw: &[u8]) -> Result<Parsed> {
     let text = utf8(raw)?.replace("\r\n", "\n");
     let rows: Vec<Value> = lines(&text).filter(|l| !l.trim().is_empty()).map(serde_json::from_str).collect::<std::result::Result<_, _>>()?;

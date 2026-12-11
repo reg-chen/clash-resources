@@ -9,7 +9,7 @@ const log=(scope,message)=>{
 };
 function setBusy(value){
   busy=value;
-  document.querySelectorAll("main button,nav button,main input,main select,main textarea,header button,dialog#schedule-dialog button,dialog#schedule-dialog input,dialog#schedule-dialog select,dialog#controller-dialog button,dialog#controller-dialog input,dialog#uwp-dialog button,dialog#uwp-dialog input").forEach(el=>el.disabled=value);
+  document.querySelectorAll("main button,nav button,main input,main select,main textarea,header button,dialog#schedule-dialog button,dialog#schedule-dialog input,dialog#schedule-dialog select,dialog#controller-dialog button,dialog#controller-dialog input,dialog#uwp-dialog button,dialog#uwp-dialog input,dialog#source-dialog button,dialog#source-dialog input,dialog#source-dialog select,dialog#settings-dialog button,dialog#settings-dialog input").forEach(el=>el.disabled=value);
   $("app-status").textContent=value?"執行中":"就緒";if(!value&&state){refreshProvider();if(typeof refreshSystemControls==="function")refreshSystemControls()}
 }
 async function work(fn){
@@ -29,7 +29,7 @@ function confirmAction(title,message){
   });
 }
 function mrsForm(hours=state.mrs.hours??2){
-  return {directory:$("mrs-dir").value.trim(),mihomo:$("mrs-exe").value.trim(),hours:Number(hours),sources:[...$("sources").querySelectorAll("input:checked")].map(el=>el.value)};
+  return {directory:$("mrs-dir").value.trim(),mihomo:$("mrs-exe").value.trim(),hours:Number(hours),sources:sourceDefinitions()};
 }
 async function confirmTakeover(form){
   const root=await invoke("mrs_takeover",{directory:form.directory});
@@ -105,8 +105,8 @@ document.querySelectorAll("[data-tab]").forEach(b=>b.onclick=()=>{
   document.querySelector(".log-panel").hidden=b.dataset.tab==="licenses";
   if(b.dataset.tab==="licenses"&&!$("license-text").dataset.loaded){invoke("license_notices").then(value=>{$("license-text").textContent=value;$("license-text").dataset.loaded="true"}).catch(e=>{$("license-text").textContent=String(e)})}
 });
-$("select-all").onclick=()=>$("sources").querySelectorAll("input").forEach(x=>x.checked=true);
-$("clear-all").onclick=()=>$("sources").querySelectorAll("input").forEach(x=>x.checked=false);
+$("select-all").onclick=()=>$("sources").querySelectorAll("input[type=checkbox]").forEach(x=>x.checked=true);
+$("clear-all").onclick=()=>$("sources").querySelectorAll("input[type=checkbox]").forEach(x=>x.checked=false);
 $("clear-log").onclick=()=>$("log").replaceChildren();
 $("mrs-save").onclick=()=>work(async()=>{
   const form=mrsForm();const confirmedRoot=await confirmTakeover(form);
@@ -118,7 +118,7 @@ $("mrs-run").onclick=()=>work(async()=>{
   log("mrs",result.pending.length?"MRS 有效；Controller 通知待重試："+result.pending.join(", "):"建置成功："+result.root);
 });
 function providerForm(){
-  return {provider:activeProvider,openvpn:$("provider-ov").checked,wireguard:$("provider-wg").checked,udp_zip:$("provider-udp").value.trim(),tcp_zip:$("provider-tcp").value.trim(),out_dir:$("warp-dir").value.trim(),username:$("provider-user").value.trim(),password:$("provider-pass").value,single_file:$("provider-single").value==="true",exclude_streaming:$("provider-exclude").checked,safe_paths:$("provider-safe").checked};
+  return {provider:activeProvider,openvpn:$("provider-ov").checked,wireguard:$("provider-wg").checked,udp_zip:$("provider-udp").value.trim(),tcp_zip:$("provider-tcp").value.trim(),out_dir:$("warp-dir").value.trim(),username:$("provider-user").value.trim(),password:$("provider-pass").value,single_file:$("provider-single").value==="true",exclude_streaming:$("provider-exclude").checked,safe_paths:$("provider-safe").checked,remember_credentials:$("provider-remember").checked};
 }
 function storeProvider(){
   const {username,password,safe_paths,provider,...settings}=providerForm();
@@ -128,7 +128,8 @@ function restoreProvider(provider){
   activeProvider=provider;const p=state.providers[provider]??{},c=sessionCredentials[provider]??{};
   $("provider").value=provider;$("provider-ov").checked=p.openvpn??provider!=="warp";$("provider-wg").checked=p.wireguard??provider!=="surfshark";
   $("provider-udp").value=p.udp_zip??"";$("provider-tcp").value=p.tcp_zip??"";$("warp-dir").value=p.out_dir||(provider==="warp"?"P:\\Clash":"");
-  $("provider-user").value=c.username??"";$("provider-pass").value=c.password??"";$("provider-safe").checked=false;
+  $("provider-user").value=c.username??"";$("provider-pass").value=c.password??"";$("provider-safe").checked=false;$("provider-remember").checked=p.remember_credentials??false;
+  $("provider-reveal").checked=false;$("provider-pass").type="password";
   $("provider-single").value=String(p.single_file??false);$("provider-exclude").checked=p.exclude_streaming??true;
   refreshProvider();
 }
@@ -181,13 +182,25 @@ window.addEventListener('DOMContentLoaded',async()=>{
     // Event registration uses local capability permissions only.
     await window.__TAURI__.event.listen("toolkit-log",event=>log(event.payload.scope,event.payload.message));
     restoreProvider(["pia","surfshark","warp"].includes(state.provider)?state.provider:"pia");$("mrs-dir").value=state.mrs.directory??"P:\\Clash";$("mrs-exe").value=state.mrs.mihomo??"";
-    for(const item of state.catalog){
-      const label=document.createElement("label"),input=document.createElement("input");
-      input.type="checkbox";input.value=item.name;input.checked=(state.mrs.sources??[]).includes(item.name);
-      label.append(input,document.createTextNode(item.name+(item.distribution==="local"?" (local)":"")));$("sources").append(label);
-    }
+    Object.assign(sessionCredentials,await invoke("load_accounts"));
+    restoreProvider(activeProvider);
+    renderSources(state.mrs.sources??[]);
+    for(const account of Object.values(sessionCredentials))if(account.warning)log("WARN",account.warning);
     if(typeof initSystem==="function")await initSystem(state.doh);
     setBusy(false);
   }catch(error){log("ERROR",String(error));$("app-status").textContent="初始化失敗"}
 });
 $("controller-dialog").addEventListener("cancel",e=>{if(busy)e.preventDefault()});
+
+$("provider-save").onclick=()=>work(async()=>{
+  const form=providerForm();await invoke("save_provider",{form});storeProvider();log("provider","設定已儲存");
+});
+$("provider-remember").onchange=()=>work(async()=>{
+  if(!$("provider-remember").checked&&activeProvider!=="warp"){
+    await invoke("forget_account",{provider:activeProvider});storeProvider();
+    log("provider","已移除本機記憶帳密");
+  }else if(activeProvider!=="warp"){
+    const form=providerForm();await invoke("save_provider",{form});storeProvider();
+    log("provider","已啟用帳密記憶；變更帳密後請儲存或執行");
+  }
+});

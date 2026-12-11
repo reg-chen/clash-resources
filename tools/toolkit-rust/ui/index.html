@@ -1,7 +1,7 @@
 <!doctype html>
-<html lang="zh-Hant"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>VPN Network Toolkit</title><link rel="stylesheet" href="style.css"><script src="app.js" defer></script><script src="system.js" defer></script></head>
+<html lang="zh-Hant"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>VPN Network Toolkit</title><link rel="stylesheet" href="style.css"><script src="app.js" defer></script><script src="system.js" defer></script><script src="settings.js" defer></script></head>
 <body>
-<header><strong>VPN Network Toolkit</strong><div class="actions"><button id="controller-open">Controller 通知設定</button><span id="app-status" role="status">載入中</span></div></header>
+<header><strong>VPN Network Toolkit</strong><div class="actions"><button id="settings-open">設定匯入／匯出</button><button id="controller-open">Controller 通知設定</button><span id="app-status" role="status">載入中</span></div></header>
 <nav aria-label="功能"><button data-tab="warp" class="selected">VPN Provider</button><button data-tab="doh">DNS / TLS</button><button data-tab="uwp">Windows 防火牆</button><button data-tab="mrs">MRS 規則</button><button data-tab="licenses">授權聲明</button></nav>
 <main>
 <section id="warp" class="page">
@@ -11,18 +11,18 @@
 <label>輸出協定</label><div class="actions"><label><input id="provider-ov" type="checkbox"> OpenVPN</label><label><input id="provider-wg" type="checkbox"> WireGuard</label></div>
 <label for="provider-udp" id="provider-udp-label">OpenVPN UDP ZIP</label><div class="path-row" id="provider-udp-row"><input id="provider-udp"><button data-pick="provider-udp" data-kind="zip">瀏覽</button></div>
 <label for="provider-tcp" id="provider-tcp-label">OpenVPN TCP ZIP</label><div class="path-row" id="provider-tcp-row"><input id="provider-tcp"><button data-pick="provider-tcp" data-kind="zip">瀏覽</button></div>
-<label id="provider-auth-label">帳號／密碼</label><div class="actions" id="provider-auth"><input id="provider-user" autocomplete="off" placeholder="帳號"><input id="provider-pass" type="password" autocomplete="off" placeholder="密碼"><label class="nowrap"><input id="provider-reveal" type="checkbox"> 顯示</label></div>
+<label id="provider-auth-label">帳號／密碼</label><div class="actions" id="provider-auth"><input id="provider-user" autocomplete="off" placeholder="帳號"><input id="provider-pass" type="password" autocomplete="off" placeholder="密碼"><label class="nowrap"><input id="provider-reveal" type="checkbox"> 顯示</label><label class="nowrap"><input id="provider-remember" type="checkbox"> 記住帳密</label></div>
 <label for="warp-dir">輸出目錄</label><div class="path-row"><input id="warp-dir" placeholder="P:\Clash"><button data-pick="warp-dir" data-kind="directory">瀏覽</button></div>
 <span></span><label><input id="provider-safe" type="checkbox"> 加入 providers 至系統 SAFE_PATHS（需管理員權限）</label>
 <label id="provider-mode-label" for="provider-single">輸出模式</label><select id="provider-single"><option value="false">分節點檔案</option><option value="true">單一檔案</option></select>
 <label id="provider-filter-label">節點過濾</label><label id="provider-filter"><input id="provider-exclude" type="checkbox"> 排除 Streaming Optimized</label>
 </div>
-<div class="actions"><button class="primary" id="warp-run">執行</button><button data-schedule="warp" id="warp-schedule">安裝／管理排程</button></div>
+<div class="actions"><button class="primary" id="warp-run">執行</button><button id="provider-save">儲存設定</button><button data-schedule="warp" id="warp-schedule">安裝／管理排程</button></div>
 </section>
 <section id="mrs" class="page" hidden>
 <h2>本機 MRS 建置</h2>
 <div class="form-grid"><label for="mrs-dir">Clash 根目錄</label><div class="path-row"><input id="mrs-dir"><button data-pick="mrs-dir" data-kind="directory">瀏覽</button></div><label for="mrs-exe">備援 EXE</label><div class="path-row"><input id="mrs-exe" placeholder="自動偵測；選填備援路徑"><button data-pick="mrs-exe" data-kind="exe">瀏覽</button></div></div>
-<div class="toolbar"><h3>情報來源</h3><button id="select-all">全選</button><button id="clear-all">清除</button></div>
+<div class="toolbar"><h3>情報來源</h3><button id="select-all">全選</button><button id="clear-all">清除</button><button id="source-add">新增</button><button id="source-import">匯入</button><button id="source-export">匯出</button><button id="source-reset">恢復預設</button></div>
 <div id="sources"></div>
 <p class="muted">本機建置；不會上傳規則。既有 HTTP provider 須先切換為 file。</p>
 <div class="actions"><button class="primary" id="mrs-run">立即建置</button><button id="mrs-save">儲存設定</button><button data-schedule="mrs">安裝／管理排程</button></div>
@@ -71,4 +71,17 @@
 <div id="uwp-rows"></div>
 <div class="actions dialog-actions"><button class="primary" id="uwp-apply">還原所選項目</button><button id="uwp-close">取消</button></div>
 </dialog>
+<dialog id="source-dialog"><form id="source-form"><h2 id="source-title">情報來源</h2>
+<div class="form-grid"><label for="source-name">名稱</label><input id="source-name" required pattern="(security|privacy|ads)-[a-z0-9]+(-[a-z0-9]+)*" maxlength="100" placeholder="security-example">
+<label for="source-url">HTTPS URL</label><input id="source-url" type="url" required maxlength="4096">
+<label for="source-format">資料類型</label><select id="source-format"><option value="domain:text">Domain · Text</option><option value="domain:yaml">Domain · YAML</option><option value="domain:mrs">Domain · MRS</option><option value="ipcidr:text">IPv4 · Text</option><option value="ipcidr:yaml">IPv4 · YAML</option><option value="ipcidr:mrs">IPv4 · MRS</option><option value="ipcidr:jsonl">IPv4 · Spamhaus JSONL</option><option value="domain-ipcidr:json">Domain / IPv4 · MetaMask JSON</option></select></div>
+<p class="muted">名稱前綴決定合併分類：security / privacy / ads。IPv4 歸 security。</p>
+<div class="actions dialog-actions"><button type="submit" class="primary">確定</button><button type="button" id="source-close">取消</button></div></form></dialog>
+<dialog id="settings-dialog"><h2>設定匯入／匯出</h2><p class="muted">匯出已儲存的 MRS 來源、VPN、Controller、DNS / TLS 與排程設定。未勾選的帳密不會匯出。</p>
+<label><input id="backup-accounts" type="checkbox"> 包含 PIA／Surfshark 已記憶帳密</label><br>
+<label><input id="backup-controller" type="checkbox"> 包含 Controller Secret</label><br>
+<label><input id="backup-encrypted" type="checkbox"> 使用密碼加密整份 JSON</label>
+<div id="backup-password-fields" class="form-grid" hidden><label for="backup-password">備份密碼</label><input id="backup-password" type="password" autocomplete="new-password"><label for="backup-repeat">確認密碼</label><input id="backup-repeat" type="password" autocomplete="new-password"></div>
+<div class="actions dialog-actions"><button id="backup-export" class="primary">匯出 JSON</button><button id="backup-import">匯入 JSON</button><button id="backup-close">關閉</button></div></dialog>
+<dialog id="backup-unlock-dialog"><form id="backup-unlock-form"><h2>解密設定備份</h2><label for="backup-unlock">備份密碼</label><input id="backup-unlock" type="password" autocomplete="off" required><div class="actions dialog-actions"><button type="submit" class="primary">解密並匯入</button><button type="button" id="backup-unlock-close">取消</button></div></form></dialog>
 </body></html>

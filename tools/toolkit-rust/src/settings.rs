@@ -22,10 +22,8 @@ pub fn load_profile(path: &Path) -> Result<Map<String, Value>> {
     }
 }
 
-fn default_profile() -> Result<Map<String, Value>> {
-    let catalog: Vec<Value> = serde_json::from_str(include_str!("../../third-party-mrs-sources.json"))?;
-    let sources: Vec<Value> = catalog.iter().filter(|s| s.get("distribution").and_then(Value::as_str).unwrap_or("public") == "public")
-        .filter_map(|s| s.get("name").cloned()).collect();
+pub fn default_profile() -> Result<Map<String, Value>> {
+    let sources = crate::mrs::source::default_definitions()?;
     Ok(serde_json::from_value(serde_json::json!({
         "sources": sources, "directory": r"P:\Clash", "mihomo": "", "hours": 2,
         "notify_controller": true, "notify_warp_controller": false,
@@ -98,4 +96,38 @@ mod tests {
         assert_eq!(p["controller_url"], "https://localhost:443");
         Ok(())
     }
+}
+
+/// Convert legacy name-only profiles once, when the GUI initializes. An existing
+/// editable catalog is never supplemented or overwritten by EXE updates.
+pub fn initialize_profile() -> Result<Map<String,Value>> {
+    let path=profile_path()?;
+    let mut profile=load_profile(&path)?;
+    let current=profile.get("sources").context("Missing source list")?;
+    let definitions=serde_json::to_value(crate::mrs::source::profile_definitions(current)?)?;
+    if !path.exists() || current!=&definitions {
+        profile.insert("sources".into(),definitions);
+        write_json(&path,&profile)?;
+    }
+    Ok(profile)
+}
+pub fn provider_entry<'a>(config:&'a mut Map<String,Value>,name:&str)->Result<&'a mut Map<String,Value>> {
+    anyhow::ensure!(matches!(name,"pia"|"surfshark"|"warp"),"Unknown provider");
+    config.entry("providers").or_insert_with(||serde_json::json!({})).as_object_mut()
+        .context("Invalid provider settings")?.entry(name).or_insert_with(||serde_json::json!({})).as_object_mut().context("Invalid provider entry")
+}
+pub fn set_account(entry:&mut Map<String,Value>,remember:bool,user:&str,password:&str)->Result<()> {
+    let protected=if remember {Some((credentials::protect_account(user)?,credentials::protect_account(password)?))}else{None};
+    for k in ["username","password","username_dpapi","password_dpapi","remember_credentials"] {entry.remove(k);}
+    if let Some((user,password))=protected {
+        entry.insert("remember_credentials".into(),Value::Bool(true));
+        entry.insert("username_dpapi".into(),Value::String(user));
+        entry.insert("password_dpapi".into(),Value::String(password));
+    }
+    Ok(())
+}
+pub fn read_account(entry:&Value)->Result<(zeroize::Zeroizing<String>,zeroize::Zeroizing<String>)> {
+    let remember=entry.get("remember_credentials").and_then(Value::as_bool).unwrap_or(false);
+    let read=|key:&str|credentials::unprotect_account(if remember {entry.get(key).and_then(Value::as_str).unwrap_or("")} else {""});
+    Ok((read("username_dpapi")?,read("password_dpapi")?))
 }
