@@ -15,7 +15,7 @@
         $registeredActions.Item(1).Arguments -cne $env:TOOLKIT_TASK_ARGUMENTS) {
         throw 'Task registered but its Action does not match the requested executable/arguments'
     }
-    $installedHash = (Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash
+    $installedHash = (Get-ToolkitSha256 $exe)
     if ($installedHash -ne $sourceHash) { throw 'Task registered but installed Toolkit SHA256 mismatch' }
     if ($backup) { [IO.File]::Delete($backup); $backup = $null }
     ConvertTo-Json -Compress -InputObject ([pscustomobject]@{

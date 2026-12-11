@@ -160,7 +160,7 @@ mod tests{
         assert!(valid_clock("23:59"));
         for task in [Task::Mrs,Task::Warp]{
             let script=task.script();
-            for required in ["Clash Local MRS Refresh","Clash WARP Refresh","scheduler.lock","GetInstances(0)","Get-FileHash","RegisterTaskDefinition","$env:TOOLKIT_TASK_ARGUMENTS","$tasks[$taskName].Enabled = $enabled[$taskName]"]{
+            for required in ["Clash Local MRS Refresh","Clash WARP Refresh","scheduler.lock","GetInstances(0)","Get-ToolkitSha256","RegisterTaskDefinition","$env:TOOLKIT_TASK_ARGUMENTS","$tasks[$taskName].Enabled = $enabled[$taskName]"]{
                 assert!(script.contains(required),"{required}");
             }
         }
@@ -179,9 +179,10 @@ mod tests{
         std::fs::write(&source,b"new native toolkit")?;
         std::fs::write(&target,b"old python toolkit")?;
         let script=format!(r#"$ErrorActionPreference='Stop'
+$PSModuleAutoLoadingPreference='None'
 $source=$env:TOOLKIT_TEST_SOURCE
 $exe=$env:TOOLKIT_TEST_TARGET
-$directory=Split-Path -Parent $exe
+$directory=[IO.Path]::GetDirectoryName($exe)
 $stage=$null; $backup=$null; $changed=$false
 {EXECUTABLE}
 if ($backup) {{ [IO.File]::Delete($backup) }}
