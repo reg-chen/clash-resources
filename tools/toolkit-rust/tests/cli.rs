@@ -3,8 +3,8 @@ use std::process::Command;
 fn headless_help_and_invalid_arguments(){
     let exe=env!("CARGO_BIN_EXE_VPN-Network-Toolkit-Rust");
     assert!(Command::new(exe).arg("--help").status().unwrap().success());
-    for args in [vec![],vec!["--mrs","--warp"],vec!["--mrs","--out-dir","test"],vec!["--warp","--timeout","NaN"],vec!["--warp","--timeout","-1"]]{
-        assert_eq!(Command::new(exe).args(args).status().unwrap().code(),Some(2));
+    for args in [vec![],vec!["--mrs","--warp"],vec!["--mrs","--out-dir","test"],vec!["--mrs","--timeout","15"],vec!["--mrs","--log-file","test.log"],vec!["--warp","--timeout","NaN"],vec!["--warp","--timeout","-1"]]{
+        assert_eq!(Command::new(exe).args(&args).status().unwrap().code(),Some(2),"{args:?}");
     }
 }
 #[test]

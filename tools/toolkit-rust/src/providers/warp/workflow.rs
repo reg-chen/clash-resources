@@ -2,7 +2,8 @@
 use anyhow::Result;
 use chrono::Local;
 use std::{path::{Path, PathBuf}, time::Duration};
-use crate::{controller::{self, Kind}, logging::{Capture, LogKind, Sink}, settings, warp};
+use crate::{controller::{self, Kind}, logging::{Capture, LogKind, Sink}, settings};
+use super::generator;
 
 pub enum WarpOutcome {
     Complete(PathBuf),
@@ -10,7 +11,7 @@ pub enum WarpOutcome {
 }
 
 pub fn generate_warp(out_dir: &Path, timeout: Duration, sink: &mut impl Sink) -> Result<WarpOutcome> {
-    let target = warp::generate(out_dir, timeout, sink)?;
+    let target = generator::generate(out_dir, timeout, sink)?;
     sink.emit(&format!("[OK] {}", target.display()))?;
     let pending = match settings::profile_path().and_then(|p| settings::load_profile(&p)) {
         Ok(profile) => controller::refresh(&profile, Kind::Proxies, &["warp-local"], settings::notify_warp(&profile), sink),

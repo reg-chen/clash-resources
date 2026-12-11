@@ -1,6 +1,6 @@
 use clap::Parser;
 use std::{path::PathBuf,time::Duration};
-use vpn_network_toolkit_core::{mrs,workflow};
+use vpn_network_toolkit_core::{mrs,providers::warp};
 
 fn positive_timeout(value:&str)->Result<f64,String>{
     let n:f64=value.parse().map_err(|_|"Invalid timeout".to_owned())?;
@@ -16,18 +16,18 @@ struct Args{
     warp:bool,
     #[arg(long)]
     mrs:bool,
-    #[arg(long,requires="warp")]
+    #[arg(long,conflicts_with="mrs")]
     out_dir:Option<PathBuf>,
-    #[arg(long,requires="warp",value_parser=positive_timeout)]
+    #[arg(long,conflicts_with="mrs",value_parser=positive_timeout)]
     timeout:Option<f64>,
-    #[arg(long,requires="warp")]
+    #[arg(long,conflicts_with="mrs")]
     log_file:Option<PathBuf>,
 }
 fn main()->std::process::ExitCode{
     let args=Args::parse();
     let code=if args.mrs{mrs::local::run_cli()}else{
         let root=args.out_dir.unwrap_or_else(||PathBuf::from(r"P:\Clash"));
-        workflow::run_warp_cli(&root,Duration::from_secs_f64(args.timeout.unwrap_or(15.0)),args.log_file.as_deref())
+        warp::run_warp_cli(&root,Duration::from_secs_f64(args.timeout.unwrap_or(15.0)),args.log_file.as_deref())
     };
     std::process::ExitCode::from(code as u8)
 }

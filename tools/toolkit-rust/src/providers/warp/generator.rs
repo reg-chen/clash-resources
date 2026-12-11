@@ -1,13 +1,11 @@
 use anyhow::{ensure, Context, Result};
-use base64::{engine::general_purpose::STANDARD, Engine};
 use chrono::{SecondsFormat, Utc};
-use rand_core::OsRng;
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::{fs, io::Write, net::Ipv4Addr, path::{Path, PathBuf}, time::Duration};
-use x25519_dalek::{PublicKey, StaticSecret};
 
 use crate::logging::Sink;
+use super::super::wireguard::generate_keypair;
 
 pub const API_URL: &str = "https://api.cloudflareclient.com/v0a737/reg";
 
@@ -38,12 +36,6 @@ struct Interface { addresses: Addresses }
 struct Addresses { v4: String }
 #[derive(Deserialize)]
 struct Account { ttl: Option<Value> }
-
-pub fn generate_keypair() -> (String, String) {
-    let private = StaticSecret::random_from_rng(OsRng);
-    let public = PublicKey::from(&private);
-    (STANDARD.encode(private.to_bytes()), STANDARD.encode(public.as_bytes()))
-}
 
 pub fn register(public_key: &str, timeout: Duration) -> Result<Registration> {
     let client = reqwest::blocking::Client::builder()
@@ -158,13 +150,6 @@ mod tests {
             "peers": [{"public_key": "peer", "endpoint": {"host": "162.159.192.1:2408"}}],
             "interface": {"addresses": {"v4": "172.16.0.2/32", "v6": "2606:4700::1"}}
         }})).unwrap()
-    }
-    #[test]
-    fn keypair_matches_x25519() {
-        let (private, public) = generate_keypair();
-        let raw: [u8; 32] = STANDARD.decode(private).unwrap().try_into().unwrap();
-        let private = StaticSecret::from(raw);
-        assert_eq!(STANDARD.encode(PublicKey::from(&private).as_bytes()), public);
     }
     #[test]
     fn exact_provider_format() -> Result<()> {

@@ -3,6 +3,5 @@ pub mod controller;
 pub mod credentials;
 pub mod logging;
 pub mod settings;
-pub mod warp;
-pub mod workflow;
+pub mod providers;
 pub mod mrs;
