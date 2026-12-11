@@ -19,13 +19,13 @@
     $same = [IO.File]::Exists($exe) -and
             ((Get-ToolkitSha256 $exe) -eq $sourceHash)
     if (!$same) {
-        $stage = Join-Path $directory ([Guid]::NewGuid().ToString() + '.new')
+        $stage = [IO.Path]::Combine($directory, ([Guid]::NewGuid().ToString() + '.new'))
         [IO.File]::Copy($source, $stage, $false)
         if ((Get-ToolkitSha256 $stage) -ne $sourceHash) {
             throw 'Copied Toolkit SHA256 mismatch'
         }
         if ([IO.File]::Exists($exe)) {
-            $backup = Join-Path $directory ([Guid]::NewGuid().ToString() + '.bak')
+            $backup = [IO.Path]::Combine($directory, ([Guid]::NewGuid().ToString() + '.bak'))
             [IO.File]::Replace($stage, $exe, $backup)
         } else {
             [IO.File]::Move($stage, $exe)
