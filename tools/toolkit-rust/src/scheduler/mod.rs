@@ -2,7 +2,7 @@
 //! Preserve the established Task Scheduler COM lifecycle and timing.
 use anyhow::{ensure,Context,Result};
 use serde::{Deserialize,Serialize};
-use std::{ffi::{OsStr,OsString},path::{Path,PathBuf},time::Duration};
+use std::{ffi::{OsStr,OsString},path::PathBuf,time::Duration};
 use crate::{logging,windows::powershell};
 
 const PREFIX:&str=include_str!("prefix.ps1");

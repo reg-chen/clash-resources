@@ -4,7 +4,7 @@ use anyhow::{ensure,Context,Result};
 use chrono::Utc;
 use serde::{Deserialize,Serialize};
 use serde_json::{Value,json};
-use std::{collections::{BTreeMap,BTreeSet},fs,path::{Path,PathBuf}};
+use std::{collections::{BTreeMap,BTreeSet},fs,path::Path};
 use crate::providers::output::atomic_write;
 use super::elevation;
 const TYPE:&str="UWP-LoopbackExemptions";

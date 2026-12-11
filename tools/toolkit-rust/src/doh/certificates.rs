@@ -5,8 +5,8 @@ use rcgen::{BasicConstraints,Certificate,CertificateParams,DnType,ExtendedKeyUsa
 use serde::Serialize;
 use sha1::{Digest,Sha1};
 use std::{fs,io::Write,net::IpAddr,path::{Path,PathBuf}};
-use time::{Duration,OffsetDateTime};
-use x509_parser::{extensions::{GeneralName,ParsedExtension},prelude::*};
+use ::time::{Duration,OffsetDateTime};
+use x509_parser::{extensions::{GeneralName,ParsedExtension},certificate::X509Certificate,parse_x509_certificate};
 use zeroize::Zeroizing;
 
 const CA_NAME:&str="VPN Network Toolkit - Local DoH CA";
