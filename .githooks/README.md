@@ -1,0 +1,3 @@
+# Local Git hooks
+
+Enable once per clone: `git config core.hooksPath .githooks`. This also supersedes the retired pre-commit configuration without modifying its installed hooks. Node.js is required; Cargo is required only for relevant MRS changes. Hooks run locally, not in Actions. The push guard limits attempts to three in ten minutes, uses the existing state in the Git directory, and does not cover API writes or `--no-verify`.

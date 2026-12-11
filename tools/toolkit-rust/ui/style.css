@@ -23,9 +23,16 @@ main{position:relative;min-height:0;min-width:0;overflow:hidden;padding:clamp(18
 .log-panel{flex:0 0 clamp(200px,29%,360px);min-height:0;min-width:0;overflow:hidden;border-left:1px solid var(--border);padding-left:14px}
 .log-panel .toolbar{flex-shrink:0;margin:0 0 10px}
 .log-panel pre{min-height:0;max-height:none;overflow:auto}
+header{gap:16px}
+.header-identity{display:flex;align-items:baseline;flex-wrap:wrap;gap:6px 12px;min-width:0}
+.header-identity strong{white-space:nowrap}
+#app-status{font-size:12px;white-space:nowrap}
 header>.actions{flex-wrap:wrap;justify-content:flex-end}
-.theme-control{display:flex;align-items:center;gap:6px;white-space:nowrap}
-.theme-control select{width:auto;padding:6px 8px}
+.header-utilities{display:flex;align-items:center;gap:8px;padding-left:10px;border-left:1px solid var(--border)}
+.icon-button{display:inline-grid;place-items:center;width:36px;height:36px;padding:0}
+.icon-button svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.65;stroke-linecap:round;stroke-linejoin:round}
+.icon-button svg[hidden]{display:none!important}
+@media(max-width:800px){header{gap:8px}.header-identity{flex-direction:column;align-items:flex-start;gap:3px}.header-utilities{padding-left:6px;gap:6px}}
 main.log-open .page .form-grid{grid-template-columns:minmax(98px,150px) minmax(0,1fr)}
 @media(max-width:1050px){
   main.log-open .page .form-grid{grid-template-columns:minmax(80px,115px) minmax(0,1fr);gap:8px}

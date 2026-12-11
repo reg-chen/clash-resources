@@ -37,24 +37,32 @@ window.addEventListener("resize",()=>{
   clearTimeout(logResizeTimer);
   logResizeTimer=setTimeout(()=>syncLogLayout(!$("log-panel").hidden),180);
 });
+const themeModes=["system","light","dark"];
+const themeLabels={system:"跟隨系統",light:"淺色",dark:"深色"};
+function nextTheme(mode){return themeModes[(themeModes.indexOf(mode)+1)%themeModes.length];}
 function applyTheme(mode){
-  mode=["system","light","dark"].includes(mode)?mode:"system";
+  mode=themeModes.includes(mode)?mode:"system";
   document.documentElement.dataset.theme=mode;
-  $("theme-select").value=mode;
+  const button=$("theme-toggle");
+  button.dataset.mode=mode;
+  for(const icon of button.querySelectorAll("[data-theme-icon]"))icon.toggleAttribute("hidden",icon.dataset.themeIcon!==mode);
+  const description="主題："+themeLabels[mode]+"；切換至"+themeLabels[nextTheme(mode)];
+  button.title=description;
+  button.setAttribute("aria-label",description);
 }
 async function loadTheme(mode){
   applyTheme(mode);
-  try{await invoke("apply_theme",{mode:$("theme-select").value});}
+  try{await invoke("apply_theme",{mode:$("theme-toggle").dataset.mode});}
   catch(error){log("WARN","視窗主題："+error);}
 }
-$("theme-select").onchange=()=>work(async()=>{
-  const mode=$("theme-select").value,previous=state.theme??"system";
+$("theme-toggle").onclick=()=>work(async()=>{
+  const mode=nextTheme($("theme-toggle").dataset.mode),previous=state.theme??"system";
   try{await invoke("save_theme",{mode});state.theme=mode;applyTheme(mode);await invoke("apply_theme",{mode});}
   catch(error){applyTheme(state.theme??previous);throw error;}
 });
 function setBusy(value){
   busy=value;
-  document.querySelectorAll("main button,nav button,main input,main select,main textarea,header button:not(#log-toggle),header select,dialog#schedule-dialog button,dialog#schedule-dialog input,dialog#schedule-dialog select,dialog#controller-dialog button,dialog#controller-dialog input,dialog#source-dialog button,dialog#source-dialog input,dialog#source-dialog select,dialog#settings-dialog button,dialog#settings-dialog input").forEach(el=>el.disabled=value);
+  document.querySelectorAll("main button,nav button,main input,main select,main textarea,header button:not(#log-toggle),dialog#schedule-dialog button,dialog#schedule-dialog input,dialog#schedule-dialog select,dialog#controller-dialog button,dialog#controller-dialog input,dialog#source-dialog button,dialog#source-dialog input,dialog#source-dialog select,dialog#settings-dialog button,dialog#settings-dialog input").forEach(el=>el.disabled=value);
   $("app-status").textContent=value?"執行中":"就緒";if(!value&&state){refreshProvider();if(typeof refreshSystemControls==="function")refreshSystemControls()}
 }
 async function work(fn){
