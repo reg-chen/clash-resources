@@ -1,0 +1,193 @@
+"use strict";
+const $=id=>document.getElementById(id);
+const invoke=(command,args={})=>window.__TAURI__.core.invoke(command,args);
+let state,task=null,busy=false,activeProvider="pia";const sessionCredentials={};let secretEdited=false;
+const log=(scope,message)=>{
+  const node=$("log");node.append(document.createTextNode("["+scope+"] "+message+"\n"));
+  if(node.textContent.length>300000)node.textContent=node.textContent.slice(-240000);
+  node.scrollTop=node.scrollHeight;
+};
+function setBusy(value){
+  busy=value;
+  document.querySelectorAll("main button,nav button,main input,main select,main textarea,header button,dialog#schedule-dialog button,dialog#schedule-dialog input,dialog#schedule-dialog select,dialog#controller-dialog button,dialog#controller-dialog input,dialog#uwp-dialog button,dialog#uwp-dialog input").forEach(el=>el.disabled=value);
+  $("app-status").textContent=value?"執行中":"就緒";if(!value&&state){refreshProvider();if(typeof refreshSystemControls==="function")refreshSystemControls()}
+}
+async function work(fn){
+  if(busy)return;
+  setBusy(true);
+  let failed=false;
+  try{await fn()}catch(error){failed=true;log("ERROR",String(error));if($("schedule-dialog").open)$("schedule-result").textContent=String(error)}
+  finally{setBusy(false);if(failed)$("app-status").textContent="操作失敗"}
+}
+function confirmAction(title,message){
+  const dlg=$("confirm-dialog");$("confirm-title").textContent=title;$("confirm-text").textContent=message;
+  return new Promise(resolve=>{
+    let answer=false;
+    $("confirm-yes").onclick=()=>{answer=true;dlg.close()};
+    $("confirm-no").onclick=()=>dlg.close();
+    dlg.addEventListener("close",()=>resolve(answer),{once:true});dlg.showModal();
+  });
+}
+function mrsForm(hours=state.mrs.hours??2){
+  return {directory:$("mrs-dir").value.trim(),mihomo:$("mrs-exe").value.trim(),hours:Number(hours),sources:[...$("sources").querySelectorAll("input:checked")].map(el=>el.value)};
+}
+async function confirmTakeover(form){
+  const root=await invoke("mrs_takeover",{directory:form.directory});
+  if(root&&!await confirmAction("接管現有 MRS","此目錄已有 MRS。請先將四個同名 HTTP provider 改為 type: file，移除 url，保留原 path。\n\n"+root+"\n\n確認已切換並允許本機建置接管？"))throw new Error("未確認接管既有 MRS");
+  return root;
+}
+const field=(label,id,type,value,attrs={})=>{
+  const l=document.createElement("label");l.htmlFor=id;l.textContent=label;
+  const el=document.createElement(type==="select"?"select":"input");el.id=id;
+  if(type!=="select")el.type=type;
+  Object.assign(el,attrs);el.value=value;
+  $("schedule-fields").append(l,el);return el;
+};
+function toggleInterval(){
+  const input=$("schedule-days"),label=document.querySelector('label[for="schedule-days"]');
+  const show=$("schedule-mode").value==="interval";input.hidden=!show;label.hidden=!show;input.required=show;
+}
+async function refreshSchedule(){
+  try{
+    const rows=await invoke("schedule_status");
+    const name=task==="mrs"?"Clash Local MRS Refresh":"Clash WARP Refresh";
+    const row=rows.find(x=>x.name===name);
+    const status=$("schedule-status");
+    status.textContent=!row?.installed?"尚未安裝":("已安裝 · "+(["未知","停用","排隊中","就緒","執行中"][row.state]??row.state)+" · Last result: "+(row.last_result??"—")+"\n"+(row.executable_matches?"排程 EXE 與目前版本一致":"排程 EXE 路徑或內容不同，請更新"));
+    status.title=row?.action_path??"";
+  }catch(e){$("schedule-status").textContent="狀態查詢失敗："+e}
+}
+async function openSchedule(kind){
+  task=kind;$("schedule-title").textContent=(kind==="mrs"?"MRS":"WARP")+" 工作排程";
+  $("schedule-fields").replaceChildren();$("schedule-result").textContent="";$("schedule-status").textContent="查詢中";
+  if(kind==="mrs"){
+    field("執行頻率（小時）","schedule-hours","number",state.mrs.hours??2,{min:1,max:744,required:true});
+    $("schedule-hint").textContent="每 24 小時：03:20；其他間隔從下一個 :32 開始。輸出目錄沿用 MRS 設定。";
+  }else{
+    const mode=field("執行頻率","schedule-mode","select","");
+    for(const [value,label] of [["monthly","每月 5、10、15、20、25、30 日（預設）"],["interval","每 N 天"]]){const option=new Option(label,value);mode.add(option)}
+    mode.value=state.warp_schedule?.mode==="interval"?"interval":"monthly";
+    field("間隔天數 N","schedule-days","number",state.warp_schedule?.interval??5,{min:1,max:365});
+    field("執行時間","schedule-time","time",state.warp_schedule?.time??"03:00",{required:true});
+    field("輸出目錄","schedule-dir","text",$("warp-dir").value.trim()||"P:\\Clash",{required:true});
+    mode.onchange=toggleInterval;toggleInterval();
+    $("schedule-hint").textContent="使用 P: 映射磁碟時，Windows 使用者必須已登入。";
+  }
+  $("schedule-dialog").showModal();await refreshSchedule();
+}
+$("schedule-form").onsubmit=event=>{
+  event.preventDefault();
+  work(async()=>{
+    let request;
+    if(task==="mrs"){
+      const form=mrsForm($("schedule-hours").value);
+      const confirmed_root=await confirmTakeover(form);
+      request={task,form,confirmed_root};
+    }else{
+      request={task,out_dir:$("schedule-dir").value.trim(),mode:$("schedule-mode").value,time:$("schedule-time").value,interval_days:$("schedule-mode").value==="interval"?Number($("schedule-days").value):5};
+    }
+    const result=await invoke("schedule_install",{request});
+    if(task==="mrs")state.mrs.hours=request.form.hours;
+    else{state.warp_schedule={mode:request.mode,time:request.time,interval:request.interval_days};$("warp-dir").value=request.out_dir;storeProvider()}
+    $("schedule-result").textContent=result;await refreshSchedule();
+  });
+};
+$("schedule-remove").onclick=()=>work(async()=>{
+  if(!await confirmAction("移除排程","確定移除 "+task.toUpperCase()+" 工作排程？"))return;
+  $("schedule-result").textContent=await invoke("schedule_remove",{task});await refreshSchedule();
+});
+$("schedule-close").onclick=()=>$("schedule-dialog").close();
+$("schedule-dialog").addEventListener("cancel",e=>{if(busy)e.preventDefault()});
+document.querySelectorAll("[data-schedule]").forEach(b=>b.onclick=()=>openSchedule(b.dataset.schedule));
+document.querySelectorAll("[data-tab]").forEach(b=>b.onclick=()=>{
+  document.querySelectorAll("[data-tab]").forEach(x=>x.classList.toggle("selected",x===b));
+  document.querySelectorAll(".page").forEach(x=>x.hidden=x.id!==b.dataset.tab);
+  document.querySelector(".log-panel").hidden=b.dataset.tab==="licenses";
+  if(b.dataset.tab==="licenses"&&!$("license-text").dataset.loaded){invoke("license_notices").then(value=>{$("license-text").textContent=value;$("license-text").dataset.loaded="true"}).catch(e=>{$("license-text").textContent=String(e)})}
+});
+$("select-all").onclick=()=>$("sources").querySelectorAll("input").forEach(x=>x.checked=true);
+$("clear-all").onclick=()=>$("sources").querySelectorAll("input").forEach(x=>x.checked=false);
+$("clear-log").onclick=()=>$("log").replaceChildren();
+$("mrs-save").onclick=()=>work(async()=>{
+  const form=mrsForm();const confirmedRoot=await confirmTakeover(form);
+  await invoke("save_mrs",{form,confirmedRoot});log("mrs","設定已儲存");
+});
+$("mrs-run").onclick=()=>work(async()=>{
+  const form=mrsForm();const confirmedRoot=await confirmTakeover(form);
+  const result=await invoke("build_mrs",{form,confirmedRoot});
+  log("mrs",result.pending.length?"MRS 有效；Controller 通知待重試："+result.pending.join(", "):"建置成功："+result.root);
+});
+function providerForm(){
+  return {provider:activeProvider,openvpn:$("provider-ov").checked,wireguard:$("provider-wg").checked,udp_zip:$("provider-udp").value.trim(),tcp_zip:$("provider-tcp").value.trim(),out_dir:$("warp-dir").value.trim(),username:$("provider-user").value.trim(),password:$("provider-pass").value,single_file:$("provider-single").value==="true",exclude_streaming:$("provider-exclude").checked,safe_paths:$("provider-safe").checked};
+}
+function storeProvider(){
+  const {username,password,safe_paths,provider,...settings}=providerForm();
+  state.providers[provider]=settings;sessionCredentials[provider]={username,password};
+}
+function restoreProvider(provider){
+  activeProvider=provider;const p=state.providers[provider]??{},c=sessionCredentials[provider]??{};
+  $("provider").value=provider;$("provider-ov").checked=p.openvpn??provider!=="warp";$("provider-wg").checked=p.wireguard??provider!=="surfshark";
+  $("provider-udp").value=p.udp_zip??"";$("provider-tcp").value=p.tcp_zip??"";$("warp-dir").value=p.out_dir||(provider==="warp"?"P:\\Clash":"");
+  $("provider-user").value=c.username??"";$("provider-pass").value=c.password??"";$("provider-safe").checked=false;
+  $("provider-single").value=String(p.single_file??false);$("provider-exclude").checked=p.exclude_streaming??true;
+  refreshProvider();
+}
+function refreshProvider(){
+  const warp=activeProvider==="warp",ss=activeProvider==="surfshark";
+  if(warp){$("provider-ov").checked=false;$("provider-wg").checked=true}
+  if(ss)$("provider-wg").checked=false;
+  $("provider-ov").disabled=busy||warp;$("provider-wg").disabled=busy||warp||ss;
+  for(const id of ["provider-udp-row","provider-udp-label","provider-auth","provider-auth-label","provider-single","provider-mode-label","provider-filter","provider-filter-label"])$(id).hidden=warp;
+  for(const id of ["provider-tcp-label","provider-tcp-row"])$(id).hidden=warp||ss;
+  $("provider-udp-label").textContent=ss?"OpenVPN ZIP":"OpenVPN UDP ZIP";
+  for(const id of ["provider-udp","provider-tcp"])$(id).disabled=busy||!$("provider-ov").checked;
+  document.querySelectorAll('[data-kind="zip"]').forEach(b=>b.disabled=busy||!$("provider-ov").checked);
+  $("warp-schedule").disabled=busy||!warp;
+}
+$("provider").onchange=()=>{storeProvider();restoreProvider($("provider").value)};
+$("provider-ov").onchange=refreshProvider;
+$("provider-reveal").onchange=()=>{$("provider-pass").type=$("provider-reveal").checked?"text":"password"};
+document.querySelectorAll("[data-pick]").forEach(b=>b.onclick=()=>work(async()=>{
+  const target=$(b.dataset.pick),path=await invoke("pick_path",{kind:b.dataset.kind,initial:target.value});
+  if(path!==null){target.value=path;target.dispatchEvent(new Event("input"))}
+}));
+$("warp-run").onclick=()=>work(async()=>{
+  const form=providerForm();storeProvider();
+  const result=await invoke("generate_provider",{form});
+  log("provider","生成成功："+result.root);
+  if(result.pending.length)log("WARN","Controller 通知待重試："+result.pending.join(", "));
+  for(const message of result.warnings)log("WARN",message);
+  $("provider-safe").checked=false;
+});
+$("controller-open").onclick=()=>work(async()=>{
+  const p=await invoke("controller_settings");
+  $("controller-mrs").checked=p.mrs;$("controller-warp").checked=p.warp;$("controller-url").value=p.url;
+  $("controller-secret").value=p.secret;$("controller-secret").type="password";$("controller-reveal").checked=false;secretEdited=false;
+  $("controller-warning").textContent=p.warning||"兩種通知共用連線設定，獨立儲存。";
+  $("controller-dialog").showModal();
+});
+$("controller-secret").oninput=()=>{secretEdited=true};
+$("controller-reveal").onchange=()=>{$("controller-secret").type=$("controller-reveal").checked?"text":"password"};
+$("controller-close").onclick=()=>$("controller-dialog").close();
+$("controller-dialog").addEventListener("close",()=>{$("controller-secret").value="";secretEdited=false});
+$("controller-form").onsubmit=e=>{e.preventDefault();work(async()=>{
+  await invoke("save_controller",{form:{mrs:$("controller-mrs").checked,warp:$("controller-warp").checked,url:$("controller-url").value,secret:secretEdited?$("controller-secret").value:null}});
+  $("controller-dialog").close();log("controller","設定已儲存");
+})};
+window.addEventListener('DOMContentLoaded',async()=>{
+  setBusy(true);
+  try{
+    state=await invoke("initial_state");
+    // Event registration uses local capability permissions only.
+    await window.__TAURI__.event.listen("toolkit-log",event=>log(event.payload.scope,event.payload.message));
+    restoreProvider(["pia","surfshark","warp"].includes(state.provider)?state.provider:"pia");$("mrs-dir").value=state.mrs.directory??"P:\\Clash";$("mrs-exe").value=state.mrs.mihomo??"";
+    for(const item of state.catalog){
+      const label=document.createElement("label"),input=document.createElement("input");
+      input.type="checkbox";input.value=item.name;input.checked=(state.mrs.sources??[]).includes(item.name);
+      label.append(input,document.createTextNode(item.name+(item.distribution==="local"?" (local)":"")));$("sources").append(label);
+    }
+    if(typeof initSystem==="function")await initSystem(state.doh);
+    setBusy(false);
+  }catch(error){log("ERROR",String(error));$("app-status").textContent="初始化失敗"}
+});
+$("controller-dialog").addEventListener("cancel",e=>{if(busy)e.preventDefault()});

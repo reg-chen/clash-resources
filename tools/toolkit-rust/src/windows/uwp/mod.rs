@@ -1,0 +1,214 @@
+//! Portable UWP Loopback exemption backup and selective, same-account restore.
+mod native;
+use anyhow::{ensure,Context,Result};
+use chrono::Utc;
+use serde::{Deserialize,Serialize};
+use serde_json::{Value,json};
+use std::{collections::{BTreeMap,BTreeSet},fs,path::Path};
+use crate::providers::output::atomic_write;
+use super::elevation;
+const TYPE:&str="UWP-LoopbackExemptions";
+const MAX:usize=10_000;
+
+#[derive(Clone,Debug,Default,Serialize,Deserialize)]
+#[serde(rename_all="PascalCase")]
+pub struct Identity{
+    #[serde(default)] pub package_family_name:String,
+    #[serde(default)] pub app_container_name:String,
+    #[serde(default)] pub display_name:String,
+    #[serde(default)] pub package_full_name:String,
+}
+impl Identity{
+    fn key(&self)->String{if self.app_container_name.trim().is_empty(){String::new()}else{self.app_container_name.to_lowercase()}}
+}
+#[derive(Clone,Debug)]
+pub(crate) struct Installed{pub sid:String,pub identity:Identity}
+fn valid_sid(sid:&str)->bool{
+    let sid=sid.to_ascii_uppercase();
+    let rest=sid.strip_prefix("S-1-15-2-").or_else(||sid.strip_prefix("S-1-15-7-"));
+    rest.is_some_and(|s|s.split('-').all(|p|!p.is_empty()&&p.bytes().all(|b|b.is_ascii_digit())))
+}
+fn parse_rows(value:&Value,schema:u32)->Result<Vec<Identity>>{
+    let items=value.as_array().context("UWP Loopback 備份清單格式無效。")?;
+    ensure!(items.len()<=MAX,"UWP Loopback 備份清單過長");
+    let mut result=Vec::new();let mut seen=BTreeSet::new();
+    for item in items{
+        ensure!(item.is_object(),"UWP Loopback 清單包含無效項目");
+        let id:Identity=serde_json::from_value(item.clone())?;
+        ensure!([&id.package_family_name,&id.app_container_name,&id.display_name,&id.package_full_name].iter().all(|s|s.chars().count()<=2048),"無效 App 身分");
+        match schema{
+            0=>ensure!(!id.key().is_empty(),"無法辨識 AppContainer"),
+            1=>ensure!(item.get("SID").and_then(Value::as_str).is_some_and(valid_sid),"舊版備份包含無效 SID"),
+            2=>ensure!(!id.key().is_empty()&&!id.package_family_name.is_empty(),"可攜式備份缺少 App 身分"),
+            _=>anyhow::bail!("不支援的 Loopback 備份版本")
+        }
+        let key=id.key();
+        ensure!(key.is_empty()||seen.insert(key),"重複 AppContainer 身分");
+        result.push(id);
+    }
+    Ok(result)
+}
+fn read_json(path:&Path)->Result<Value>{
+    ensure!(fs::metadata(path)?.len()<=32*1024*1024,"UWP JSON too large");
+    let raw=fs::read(path)?;
+    Ok(serde_json::from_slice(raw.strip_prefix(&[0xef,0xbb,0xbf]).unwrap_or(&raw))?)
+}
+fn write_json(path:&Path,value:&impl Serialize)->Result<()>{
+    let mut data=serde_json::to_vec_pretty(value)?;data.push(b'\n');atomic_write(path,&data)
+}
+pub fn read_backup(path:&Path)->Result<Vec<Identity>>{
+    let data=read_json(path)?;
+    ensure!(data.get("Type").and_then(Value::as_str)==Some(TYPE),"這不是 UWP Loopback 勾選項目的備份。");
+    let schema=data.get("Schema").and_then(Value::as_u64).filter(|n|matches!(n,1|2)).context("不支援的 UWP Loopback JSON Schema")?;
+    parse_rows(data.get("Exemptions").context("Missing exemptions")?,schema as u32)
+}
+fn local_match<'a>(id:&Identity,installed:&'a [Installed])->Option<&'a Installed>{
+    let key=id.key();if key.is_empty(){return None;}
+    let mut matches=installed.iter().filter(|r|r.identity.key()==key&&(id.package_family_name.is_empty()||id.package_family_name.eq_ignore_ascii_case(&r.identity.package_family_name)));
+    let first=matches.next()?;if matches.next().is_some(){None}else{Some(first)}
+}
+#[derive(Debug,Serialize,Deserialize)]
+#[serde(rename_all="PascalCase")]
+pub struct BackupResult{pub total:usize,pub recognized:usize,pub unresolved:usize,pub duplicates:usize}
+fn portable(active:&BTreeSet<String>,installed:&[Installed])->(Vec<Identity>,BackupResult){
+    let mut records=BTreeMap::new();let mut unresolved=0;
+    for sid in active{
+        match installed.iter().find(|r|&r.sid==sid){
+            Some(r) if !r.identity.key().is_empty()&&!r.identity.package_family_name.is_empty()=>{records.entry(r.identity.key()).or_insert_with(||r.identity.clone());},
+            _=>unresolved+=1
+        }
+    }
+    let result=BackupResult{total:active.len(),recognized:records.len(),unresolved,duplicates:active.len().saturating_sub(records.len()+unresolved)};
+    (records.into_values().collect(),result)
+}
+fn backup_stage(path:&Path)->Result<BackupResult>{
+    let (active,installed)=(native::enabled()?,native::installed()?);
+    let (rows,result)=portable(&active,&installed);
+    let value=json!({"Schema":2,"Type":TYPE,"ExportedAt":Utc::now().to_rfc3339(),"UnresolvedCount":result.unresolved,"Exemptions":rows});
+    parse_rows(&value["Exemptions"],2)?;
+    write_json(path,&value)?;Ok(result)
+}
+fn require_json(path:&Path)->Result<()>{ensure!(path.extension().and_then(|s|s.to_str()).is_some_and(|s|s.eq_ignore_ascii_case("json")),"請選擇 .json 備份檔。");Ok(())}
+fn private_temp()->Result<tempfile::TempDir>{
+    let root=crate::logging::local_data_root()?.join("uwp");
+    fs::create_dir_all(&root)?;Ok(tempfile::Builder::new().prefix("request-").tempdir_in(root)?)
+}
+fn privilege_error(e:&anyhow::Error)->bool{
+    e.chain().filter_map(|e|e.downcast_ref::<std::io::Error>()).any(|e|matches!(e.raw_os_error(),Some(5|1314))||e.kind()==std::io::ErrorKind::PermissionDenied)
+}
+fn check_login()->Result<(String,bool)>{
+    let (sid,admin)=native::user_context()?;
+    ensure!(native::login_matches()?,"目前執行帳號與 Windows Shell 登入帳號不同");
+    Ok((sid,admin))
+}
+pub fn backup(path:&Path)->Result<BackupResult>{
+    require_json(path)?;
+    let (sid,admin)=check_login()?;
+    let temp=private_temp()?;let stage=temp.path().join("backup.json");
+    let result=match backup_stage(&stage){
+        Ok(result)=>result,
+        Err(e) if privilege_error(&e)=>{
+            ensure!(admin&&!native::elevated()?,"不可透過另一個管理員帳號讀取不同使用者的 App。");
+            let request=temp.path().join("request.json");let report=temp.path().join("report.json");
+            write_json(&request,&json!({"Type":TYPE,"RequestingUserSID":sid}))?;
+            elevation::run_self(&["--uwp-loopback-backup",elevation::path_arg(&request)?,"--report",elevation::path_arg(&report)?,"--output",elevation::path_arg(&stage)?])?;
+            let response=read_json(&report)?;
+            ensure!(response["Errors"].as_array().is_some_and(Vec::is_empty),"提升權限備份失敗");
+            serde_json::from_value(response["Result"].clone())?
+        }
+        Err(e)=>return Err(e)
+    };
+    ensure!(read_backup(&stage)?.len()==result.recognized,"備份與執行結果不一致");
+    atomic_write(path,&fs::read(stage)?)?;
+    Ok(result)
+}
+
+#[derive(Serialize)]
+#[serde(rename_all="PascalCase")]
+pub struct Preview{
+    #[serde(flatten)]pub identity:Identity,pub key:String,
+    #[serde(rename="TargetSID")]pub target_sid:String,
+    pub status:String
+}
+pub fn restore_preview(path:&Path)->Result<Vec<Preview>>{
+    check_login()?;
+    let rows=read_backup(path)?;
+    let (installed,active)=(native::installed()?,native::enabled()?);
+    Ok(rows.into_iter().enumerate().map(|(i,id)|{
+        let key=id.key();let found=local_match(&id,&installed);
+        let status=match found{None=>"missing",Some(r) if active.contains(&r.sid)=>"existing",Some(_)=>"available"};
+        let target_sid=found.map(|r|r.sid.clone()).unwrap_or_default();
+        let identity=found.map(|r|r.identity.clone()).unwrap_or(id);
+        Preview{identity,key:if key.is_empty(){format!("unresolved:{i}")}else{key},target_sid,status:status.into()}
+    }).collect())
+}
+#[derive(Default,Serialize,Deserialize,Debug)]
+#[serde(rename_all="PascalCase")]
+pub struct ApplyResult{pub total:usize,pub added:usize,pub existing:usize,pub missing_package:usize,pub errors:Vec<String>}
+fn apply(rows:&[Identity])->Result<ApplyResult>{
+    let installed=native::installed()?;let mut active=native::enabled()?;
+    let mut result=ApplyResult{total:rows.len(),..Default::default()};
+    for id in rows{
+        let Some(target)=local_match(id,&installed) else{result.missing_package+=1;continue;};
+        ensure!(valid_sid(&target.sid),"Invalid local AppContainer SID");
+        if active.contains(&target.sid){result.existing+=1;continue;}
+        match native::add(&target.sid).and_then(|_|native::enabled()){
+            Ok(current) if current.contains(&target.sid)=>{active=current;result.added+=1;},
+            _=>result.errors.push(format!("{}: Windows did not retain the exemption",id.app_container_name))
+        }
+    }
+    Ok(result)
+}
+fn ticket(path:&Path)->Result<Value>{
+    let data=read_json(path)?;
+    ensure!(data["Type"].as_str()==Some(TYPE),"無效的 Loopback 請求");
+    let (sid,_)=native::user_context()?;
+    ensure!(data["RequestingUserSID"].as_str().is_some_and(|s|s.eq_ignore_ascii_case(&sid)),"管理員授權切換了 Windows 使用者帳號");
+    ensure!(native::elevated()? && native::login_matches()?,"提權程序未取得目前登入帳號的管理員權限");
+    Ok(data)
+}
+pub fn elevated_backup(request:&Path,report:&Path,output:&Path)->i32{
+    let result=ticket(request).and_then(|_|backup_stage(output));
+    let (value,code)=match result{Ok(r)=>(json!({"Result":r,"Errors":[]}),0),Err(e)=>(json!({"Result":null,"Errors":[e.to_string()]}),4)};
+    if write_json(report,&value).is_err(){4}else{code}
+}
+pub fn elevated_apply(request:&Path,report:&Path)->i32{
+    let result=ticket(request).and_then(|data|parse_rows(&data["SelectedEntries"],0)).and_then(|rows|apply(&rows));
+    let result=result.unwrap_or_else(|e|ApplyResult{errors:vec![e.to_string()],..Default::default()});
+    let code=if result.errors.is_empty(){0}else{4};
+    if write_json(report,&result).is_err(){4}else{code}
+}
+pub fn restore_selected(path:&Path,selected:&[String])->Result<ApplyResult>{
+    let saved:BTreeMap<_,_>=read_backup(path)?.into_iter().filter(|r|!r.key().is_empty()).map(|r|(r.key(),r)).collect();
+    let mut seen=BTreeSet::new();let mut rows=Vec::new();
+    for key in selected{
+        ensure!(seen.insert(key),"重複選取 App 身分");
+        rows.push(saved.get(key).context("選取的 App 身分不屬於這份備份")?);
+    }
+    if rows.is_empty(){return Ok(ApplyResult::default());}
+    let (sid,admin)=check_login()?;ensure!(admin,"目前帳號無法自行提升權限");
+    let temp=private_temp()?;let request=temp.path().join("selection.json");let report=temp.path().join("report.json");
+    write_json(&request,&json!({"Type":TYPE,"RequestingUserSID":sid,"SelectedEntries":rows}))?;
+    let invoked=elevation::run_self(&["--uwp-loopback-apply",elevation::path_arg(&request)?,"--report",elevation::path_arg(&report)?]);
+    if !report.is_file(){invoked?;anyhow::bail!("Loopback 還原未完成");}
+    let result:ApplyResult=serde_json::from_value(read_json(&report)?)?;
+    ensure!(result.errors.is_empty(),"Loopback 部分項目還原失敗：{}",result.errors.join("; "));
+    invoked?;Ok(result)
+}
+#[cfg(test)]
+mod tests{
+    use super::*;
+    #[test]
+    fn portable_identity_not_source_sid()->Result<()>{
+        let rows=parse_rows(&json!([{"SID":"S-1-15-2-1","AppContainerName":"App","PackageFamilyName":"Family"}]),1)?;
+        let installed=vec![Installed{sid:"S-1-15-2-999".into(),identity:Identity{app_container_name:"app".into(),package_family_name:"Family".into(),..Default::default()}}];
+        assert_eq!(local_match(&rows[0],&installed).unwrap().sid,"S-1-15-2-999");
+        let (items,result)=portable(&BTreeSet::from(["S-1-15-2-999".into(),"S-1-15-2-88".into()]),&installed);
+        assert_eq!(result.recognized,1);assert_eq!(result.unresolved,1);
+        assert!(!serde_json::to_string(&items)?.contains("S-1-15"));
+        let mut wrong=rows[0].clone();wrong.package_family_name="wrong".into();
+        assert!(local_match(&wrong,&installed).is_none());
+        assert!(parse_rows(&json!([{"AppContainerName":"app"}]),2).is_err());
+        Ok(())
+    }
+}

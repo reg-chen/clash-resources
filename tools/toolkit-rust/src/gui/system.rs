@@ -1,0 +1,46 @@
+//! GUI adapters for the existing local certificate and UWP operations.
+use super::{blocking,Reply};
+use anyhow::{ensure,Context};
+use serde_json::{json,Value};
+use std::path::PathBuf;
+use vpn_network_toolkit_core::{doh,settings,windows::{safe_paths,uwp}};
+#[tauri::command]
+pub(super) async fn doh_preview(host:String)->Reply<Value>{
+    blocking(move||Ok(json!({"url":doh::doh_url(&host,9443)?,"hosts":doh::party_hosts_override(&host)?}))).await
+}
+#[tauri::command]
+pub(super) async fn doh_generate(root:PathBuf,host:String,add_safe_path:bool)->Reply<Value>{
+    blocking(move||{
+        ensure!(root.is_absolute(),"請指定絕對憑證輸出目錄");
+        let host=doh::normalize_host(&host)?;
+        let files=doh::generate_certificates(&root,&host)?;
+        let mut config=settings::load_settings()?;
+        config.insert("doh".into(),json!({"cert_root":root,"host":host}));
+        settings::save_settings(&config)?;
+        let warning=if add_safe_path{
+            let updated=safe_paths::certificate_directory(&root).and_then(|p|safe_paths::ensure_machine(p.to_str().context("Invalid path encoding")?));
+            match updated{
+                Ok(true)=>"SAFE_PATHS 已加入；需重啟核心".to_owned(),
+                Ok(false)=>"SAFE_PATHS 已包含 certs".to_owned(),
+                Err(e)=>format!("SAFE_PATHS 未更新：{e}")
+            }
+        }else{String::new()};
+        Ok(json!({"files":files,"yaml":doh::mihomo_yaml(&files)?,"url":doh::doh_url(&host,9443)?,"hosts":doh::party_hosts_override(&host)?,"warning":warning}))
+    }).await
+}
+#[tauri::command]
+pub(super) async fn doh_trust(root:PathBuf)->Reply<String>{
+    blocking(move||doh::trust_ca_for_current_user(&root)).await
+}
+#[tauri::command]
+pub(super) async fn uwp_backup(path:PathBuf)->Reply<uwp::BackupResult>{
+    blocking(move||uwp::backup(&path)).await
+}
+#[tauri::command]
+pub(super) async fn uwp_preview(path:PathBuf)->Reply<Vec<uwp::Preview>>{
+    blocking(move||uwp::restore_preview(&path)).await
+}
+#[tauri::command]
+pub(super) async fn uwp_restore(path:PathBuf,selected:Vec<String>)->Reply<uwp::ApplyResult>{
+    blocking(move||uwp::restore_selected(&path,&selected)).await
+}

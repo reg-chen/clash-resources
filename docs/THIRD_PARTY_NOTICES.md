@@ -42,6 +42,7 @@
 | 來源／權利人 | 使用方式 | 授權／權利聲明 |
 | --- | --- | --- |
 | [Microsoft Fluent UI Emoji](https://github.com/microsoft/fluentui-emoji)（經 [Iconify](https://icon-sets.iconify.design/fluent-emoji-flat/)） | `icons/fluent-emoji-flat/` | MIT；Copyright (c) Microsoft Corporation；[完整授權與歸屬](FLUENT_EMOJI_ATTRIBUTION.md) |
+| [Microsoft Fluent UI System Icons](https://github.com/microsoft/fluentui-system-icons) | Toolkit 應用程式 Shield Globe Filled SVG（漸層改色）及其多尺寸 ICO | MIT；Copyright (c) 2020 Microsoft Corporation；[固定來源及完整授權](../tools/toolkit-rust/icons/ATTRIBUTION.md) |
 | [Cloudflare](https://raw.githubusercontent.com/devicons/devicon/32fe1d3b3f36ad11f90ab94f7db59738139c2bf6/icons/cloudflare/cloudflare-original.svg)（Devicon） | 外部引用 | [商標政策](https://www.cloudflare.com/trademark/) |
 | [Private Internet Access](https://raw.githubusercontent.com/glincker/thesvg/bec352dd80ed68c597d57f3aa599b40eb9ecd4ee/public/icons/private-internet-access/default.svg)（theSVG） | 外部引用 | 商標權歸其權利人 |
 | [Surfshark](https://raw.githubusercontent.com/glincker/thesvg/bec352dd80ed68c597d57f3aa599b40eb9ecd4ee/public/icons/surfshark/default.svg)（theSVG） | 外部引用 | [媒體使用政策](https://surfshark.com/press) |
@@ -57,11 +58,7 @@
 | --- | --- | --- |
 | [Mihomo](https://github.com/MetaCubeX/mihomo) | CI 下載並執行；不散布其執行檔 | GPL-3.0 |
 | [Iconify Utils](https://www.npmjs.com/package/@iconify/utils)／[@iconify-json/fluent-emoji-flat](https://www.npmjs.com/package/@iconify-json/fluent-emoji-flat) | CI 建置圖像；不散布 node_modules | MIT |
-| [CustomTkinter](https://github.com/TomSchimansky/CustomTkinter) | EXE GUI | MIT；Copyright (c) 2023 Tom Schimansky；[授權原文](https://github.com/TomSchimansky/CustomTkinter/blob/master/LICENSE) |
-| [Python／Tkinter／Tcl/Tk](https://www.tcl-lang.org/software/tcltk/license.html) | EXE runtime | 各版本所附授權 |
-| [Pillow](https://github.com/python-pillow/Pillow) | GUI 依賴 | HPND／MIT-CMU 類型；依實際版本 |
-| [PyInstaller](https://pyinstaller.org/en/stable/license.html) | EXE 打包 | GPL-2.0 with special exception；部分 Apache-2.0 |
-| [cryptography](https://github.com/pyca/cryptography) | 憑證及 GUI 依賴 | Apache-2.0 OR BSD-3-Clause |
+| [Rust](https://www.rust-lang.org/)／[Tauri](https://github.com/tauri-apps/tauri)／[Wry](https://github.com/tauri-apps/wry) | Windows Toolkit、WebView2 GUI | 依各套件與實際建置版本；原文嵌入 EXE |
 | [PIA manual-connections](https://github.com/pia-foss/manual-connections) | CA 憑證、API 與配置 | MIT（上游專案）；服務另依其條款 |
 | [Surfshark](https://surfshark.com/) | 本機匯入官方配置 | 服務條款；不散布官方 ZIP |
 | [Cloudflare WARP](https://one.one.one.one/) | API 註冊及本機配置 | 服務及 API 條款 |
@@ -69,7 +66,7 @@
 
 4.1 執行時下載或呼叫第三方服務，不代表取得其程式、配置、帳號或服務的再散布權。
 
-4.2 EXE 依實際建置版本收集直接及轉依賴之 LICENSE、COPYING、NOTICE，封裝於 `EXE_THIRD_PARTY_LICENSES.generated.txt`，並於 GUI 提供閱覽。以實際封裝內容及授權原文為準；PyInstaller 打包例外不免除其他依賴之授權義務。
+4.2 Windows Toolkit 已改為 Rust/Tauri。EXE 依實際 Windows 建置依賴閉包收集 LICENSE、COPYING、NOTICE 及經核對的上游補充授權，並於 GUI 提供閱覽；[補充授權及來源](../tools/toolkit-rust/licenses/README.md)。建置報告含 Cargo.lock、依賴樹、版本及授權資訊。MPL-2.0 套件的確切版本來源下載連結一併提供；本工具未修改其受 MPL 涵蓋之來源檔案。歷史 Python Toolkit 的相依授權仍適用於舊版本，見 [退役前聲明](https://github.com/reg-chen/clash-resources/blob/437b09a051b06010d23b22bccc3b3c1d5b71c4a5/docs/THIRD_PARTY_NOTICES.md)。
 
 <a id="distribution-access"></a>
 ## 5. 散布及存取

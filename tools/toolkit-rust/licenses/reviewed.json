@@ -1,0 +1,51 @@
+[
+  {
+    "name": "alloc-stdlib",
+    "version": "0.3.0",
+    "license": "BSD-3-Clause",
+    "file": "alloc-stdlib-BSD-3-Clause.txt",
+    "source": "https://github.com/dropbox/rust-alloc-no-stdlib/blob/0a81fd6928ea3b33c8cd484aa4575d50ffb98012/LICENSE"
+  },
+  {
+    "name": "asn1-rs-impl",
+    "version": "0.2.0",
+    "license": "MIT/Apache-2.0",
+    "file": "asn1-rs-MIT.txt",
+    "source": "https://github.com/rusticata/asn1-rs/blob/6c5e39d04263ddd7efe1e8c31d4f79d4dd5af636/LICENSE-MIT"
+  },
+  {
+    "name": "selectors",
+    "version": "0.41.0",
+    "license": "MPL-2.0",
+    "file": "MPL-2.0.txt",
+    "source": "https://github.com/spdx/license-list-data/blob/cc4fe1ac462bd3ad3c81a07234baf7d9541ee871/text/MPL-2.0.txt"
+  },
+  {
+    "name": "webview2-com",
+    "version": "0.39.1",
+    "license": "MIT",
+    "file": "webview2-rs-MIT.txt",
+    "source": "https://github.com/wravery/webview2-rs/blob/edc2caf886175ccaebe86078c9cfe1ae2a187328/LICENSE"
+  },
+  {
+    "name": "webview2-com-macros",
+    "version": "0.8.1",
+    "license": "MIT",
+    "file": "webview2-rs-MIT.txt",
+    "source": "https://github.com/wravery/webview2-rs/blob/edc2caf886175ccaebe86078c9cfe1ae2a187328/LICENSE"
+  },
+  {
+    "name": "webview2-com-sys",
+    "version": "0.39.1",
+    "license": "MIT",
+    "file": "webview2-rs-MIT.txt",
+    "source": "https://github.com/wravery/webview2-rs/blob/edc2caf886175ccaebe86078c9cfe1ae2a187328/LICENSE"
+  },
+  {
+    "name": "yasna",
+    "version": "0.5.2",
+    "license": "MIT OR Apache-2.0",
+    "file": "yasna-MIT.txt",
+    "source": "https://github.com/qnighy/yasna.rs/blob/3c7f2ba61cfb59c478137051a7e79ad8af0e2247/LICENSE-MIT"
+  }
+]

@@ -4,61 +4,11 @@ on:
   push:
     branches: [main]
     paths:
-      - "tools/uwp_loopback.py"
-      - "tools/vpn-generator-gui.py"
-      - "tools/mihomo_doh.py"
-      - "tests/test_mihomo_doh.py"
-      - "tools/local_mrs.py"
-      - "tools/mrs_schedule.py"
-      - "tools/warp_schedule.py"
-      - "tools/toolkit_schedule.py"
-      - "tools/toolkit_log.py"
-      - "tools/vpn_generator_core.py"
-      - "tools/pia-openvpn-generator.py"
-      - "tools/pia-wireguard-generator.py"
-      - "tools/surfshark-openvpn-generator.py"
-      - "tools/mrs_*.py"
-      - "tools/controller.py"
+      - "tools/toolkit-rust/**"
       - "tools/third-party-mrs-sources.json"
       - "rules/*/custom.txt"
-      - "tests/test_local_mrs.py"
-      - "tests/test_controller.py"
-      - "tests/test_mrs_compiler.py"
-      - "tools/warp-wireguard-generator.py"
-      - "tests/test_vpn_generators.py"
-      - "tools/generate-exe-licenses.py"
-      - "tests/test_uwp_loopback.py"
-      - "tests/test_vpn_gui.py"
       - ".github/workflows/build-vpn-generator.yml"
-  pull_request:
-    branches: [main]
-    paths:
-      - "tools/vpn-generator-gui.py"
-      - "tools/mihomo_doh.py"
-      - "tests/test_mihomo_doh.py"
-      - "tools/local_mrs.py"
-      - "tools/mrs_schedule.py"
-      - "tools/warp_schedule.py"
-      - "tools/toolkit_schedule.py"
-      - "tools/toolkit_log.py"
-      - "tools/vpn_generator_core.py"
-      - "tools/pia-openvpn-generator.py"
-      - "tools/pia-wireguard-generator.py"
-      - "tools/surfshark-openvpn-generator.py"
-      - "tools/mrs_*.py"
-      - "tools/controller.py"
-      - "tools/third-party-mrs-sources.json"
-      - "rules/*/custom.txt"
-      - "tests/test_local_mrs.py"
-      - "tests/test_controller.py"
-      - "tests/test_mrs_compiler.py"
-      - "tools/warp-wireguard-generator.py"
-      - "tests/test_vpn_generators.py"
-      - "tools/generate-exe-licenses.py"
-      - "tools/uwp_loopback.py"
-      - "tests/test_uwp_loopback.py"
-      - "tests/test_vpn_gui.py"
-      - ".github/workflows/build-vpn-generator.yml"
+
   workflow_dispatch:
 
 permissions:
@@ -71,195 +21,111 @@ concurrency:
 
 jobs:
   build-windows:
-    # Push comes only from a trusted main branch; manual remains Owner-only.
-    if: github.event_name == 'push' || github.actor == github.repository_owner
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.actor == github.repository_owner)
     runs-on: windows-latest
-
+    env:
+      CARGO_INCREMENTAL: 0
+      CARGO_PROFILE_DEV_DEBUG: 0
+      CARGO_PROFILE_TEST_DEBUG: 0
+    defaults:
+      run:
+        working-directory: tools/toolkit-rust
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v5
-
-      - name: Set up Python
-        uses: actions/setup-python@v6
+      - uses: actions/checkout@v5
         with:
-          python-version: '3.14'
-
-      - name: Restore pip wheel downloads
-        uses: actions/cache@v5
+          sparse-checkout: |
+            tools/toolkit-rust
+            tools/third-party-mrs-sources.json
+            rules/security/custom.txt
+            rules/privacy/custom.txt
+            rules/ads/custom.txt
+            overrides/vpn-providers.js
+            tests/vpn-providers.test.cjs
+          sparse-checkout-cone-mode: false
+      - name: Generate application icon
+        shell: pwsh
+        run: ./scripts/build-icon.ps1
+      - name: Resolve build inputs
+        id: rust
+        run: |
+          rustc --version
+          "version=$(rustc --version)" >> $env:GITHUB_OUTPUT
+          cargo generate-lockfile
+      - uses: actions/cache@v5
         with:
-          path: ~/AppData/Local/pip/Cache
-          key: vpn-generator-pip-${{ runner.os }}-py314-v1
-
-      - name: Install build dependencies
-        shell: pwsh
+          path: |
+            ~/.cargo/registry/cache
+            ~/.cargo/registry/index
+            tools/toolkit-rust/target/debug
+            tools/toolkit-rust/target/release
+            !tools/toolkit-rust/target/debug/incremental
+            !tools/toolkit-rust/target/release/incremental
+          key: toolkit-rust-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.rust.outputs.version }}-${{ hashFiles('tools/toolkit-rust/Cargo.lock') }}
+      - name: Build and test core
+        run: cargo test --all-targets --locked
+      - name: Check frontend syntax
         run: |
-          python -m pip install customtkinter==6.0.0 Pillow PyInstaller cryptography
+          Get-ChildItem ui/*.js | ForEach-Object { node --check $_.FullName; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE } }
+      - name: Validate provider override
+        run: |
+          node --check ../../overrides/vpn-providers.js
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          node ../../tests/vpn-providers.test.cjs
+      - name: Build and test GUI-enabled toolkit
+        run: cargo test --features gui --all-targets --locked
 
-      - name: Restore PyInstaller build cache
-        uses: actions/cache/restore@v5
-        with:
-          path: build/VPN-Network-Toolkit
-          key: vpn-generator-pyinstaller-${{ runner.os }}-py314-ctk6-${{ hashFiles('tools/*.py', 'tests/*.py') }}-${{ github.run_id }}
-          restore-keys: |
-            vpn-generator-pyinstaller-${{ runner.os }}-py314-ctk6-
-
-      - name: Validate Python sources
+      - name: Generate dependency and license audit
         shell: pwsh
         run: |
-          python -m py_compile `
-            tools/vpn-generator-gui.py `
-            tools/vpn_generator_core.py `
-            tools/mihomo_doh.py `
-            tools/safe_paths.py `
-            tools/uwp_loopback.py `
-            tools/pia-openvpn-generator.py `
-            tools/pia-wireguard-generator.py `
-            tools/warp-wireguard-generator.py `
-            tools/surfshark-openvpn-generator.py `
-            tools/vpn-generator-gui.py
-
-      - name: Test generators and GUI provider state
+          ./scripts/collect-licenses.ps1
+          "TOOLKIT_LICENSE_FILE=$(Resolve-Path target/audit/THIRD_PARTY_LICENSES.txt)" >> $env:GITHUB_ENV
+      - name: Build portable release executable
+        run: cargo build --release --features gui --locked
+      - name: Verify embedded application icon
         shell: pwsh
-        env:
-          PYTHONIOENCODING: utf-8
-        # All tests deliberately run, including cross-feature MRS config
-        # tests, so the packaged GUI always corresponds to a consistent repo.
-        run: python -m unittest discover -s tests -v
-
-      - name: Smoke-test CustomTkinter Windows UI
+        run: ./scripts/verify-icon.ps1 -Executable target/release/VPN-Network-Toolkit.exe
+      - name: Smoke-test portable executable
         shell: pwsh
         run: |
-          $env:PYTHONPATH = (Resolve-Path "tools").Path
-          python -c "import importlib.util; p='tools/vpn-generator-gui.py'; s=importlib.util.spec_from_file_location('vpn_gui',p); m=importlib.util.module_from_spec(s); s.loader.exec_module(m); w=m.MainWindow(); w.update(); w.destroy(); print('Tk smoke passed')"
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-
-      - name: Smoke-test checked UWP Loopback exemptions (read-only)
-        shell: pwsh
-        run: |
-          $out = Join-Path $env:RUNNER_TEMP "uwp-loopback-smoke.json"
-          python -c "import sys; from pathlib import Path; sys.path.insert(0,'tools'); import uwp_loopback as u; p=Path(sys.argv[1]); d=u.backup(p); assert len(u.read_backup(p))==d['Total']; print(d)" $out
-          if ($LASTEXITCODE -ne 0) {
-            throw "UWP Loopback Win32 API backup failed"
+          $exe = (Resolve-Path target/release/VPN-Network-Toolkit.exe).Path
+          foreach ($mode in @('--mrs','--warp')) {
+            $p=Start-Process -FilePath $exe -ArgumentList @($mode,'--help') -PassThru
+            if (!$p.WaitForExit(10000)) { $p.Kill(); throw "Headless $mode opened or hung" }
+            if ($p.ExitCode -ne 0) { throw "Headless $mode failed: $($p.ExitCode)" }
           }
-
-      - name: Validate runtime syntax and topology
-        shell: pwsh
-        run: |
-          node --check overrides/vpn-providers.js
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          node tests/vpn-providers.test.cjs
-
-      - name: Collect installed dependency license texts
-        shell: pwsh
-        run: |
-          python tools/generate-exe-licenses.py
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-
-      - name: Build Windows executable
-        shell: pwsh
-        run: |
-          foreach ($category in @("security", "privacy", "ads")) {
-            Copy-Item "rules/$category/custom.txt" "tools/mrs-custom-$category.txt"
-          }
-          pyinstaller `
-            --noconfirm `
-            --onefile `
-            --windowed `
-            --name VPN-Network-Toolkit `
-            --collect-all cryptography `
-            --collect-all customtkinter `
-            --add-data "tools/third-party-mrs-sources.json;." `
-            --add-data "tools/mrs-custom-security.txt;." `
-            --add-data "tools/mrs-custom-privacy.txt;." `
-            --add-data "tools/mrs-custom-ads.txt;." `
-            --add-data "tools/EXE_THIRD_PARTY_LICENSES.generated.txt;." `
-            --hidden-import urllib.request `
-            --hidden-import urllib.error `
-            --add-data "tools/pia-openvpn-generator.py;." `
-            --add-data "tools/pia-wireguard-generator.py;." `
-            --add-data "tools/warp-wireguard-generator.py;." `
-            --add-data "tools/surfshark-openvpn-generator.py;." `
-            tools/vpn-generator-gui.py
-
-      - name: Smoke-test frozen headless MRS entry point
-        shell: pwsh
-        run: |
-          $exe = (Resolve-Path "dist/VPN-Network-Toolkit.exe").Path
-          $process = Start-Process -FilePath $exe -ArgumentList @("--mrs", "--help") -PassThru -Wait
-          if ($process.ExitCode -ne 0) { throw "Frozen MRS CLI failed: $($process.ExitCode)" }
-
-      - name: Smoke-test frozen headless WARP entry point
-        shell: pwsh
-        run: |
-          $exe = (Resolve-Path "dist/VPN-Network-Toolkit.exe").Path
-          # --help never opens a GUI or touches live WARP credentials/API.
-          $process = Start-Process -FilePath $exe -ArgumentList @("--warp", "--help") -PassThru -Wait
-          if ($process.ExitCode -ne 0) { throw "Frozen WARP CLI failed: $($process.ExitCode)" }
-
-      - name: Smoke-test frozen headless Loopback restore entry point
-        shell: pwsh
-        run: |
-          $exe = (Resolve-Path "dist/VPN-Network-Toolkit.exe").Path
-          $selection = Join-Path $env:RUNNER_TEMP "loopback-invalid-selection.json"
-          $report = Join-Path $env:RUNNER_TEMP "loopback-cli-report.json"
-          Set-Content -LiteralPath $selection -Value '{}' -Encoding utf8
-          $process = Start-Process -FilePath $exe -ArgumentList @(
-            "--uwp-loopback-apply", $selection, "--report", $report
-          ) -PassThru -Wait
-          if ($process.ExitCode -ne 4) {
-            throw "Expected safe rejection of invalid Loopback selection; exit $($process.ExitCode)"
-          }
-          if (-not (Test-Path -LiteralPath $report)) {
-            throw "Frozen Loopback CLI did not write the validation report"
-          }
-          $json = Get-Content -LiteralPath $report -Raw | ConvertFrom-Json
-          if (@($json.Errors).Count -eq 0) {
-            throw "Invalid Loopback selection was not rejected"
-          }
-          Write-Host "Frozen Loopback CLI rejected invalid selection without GUI or firewall changes."
-
-      - name: Smoke-test frozen CustomTkinter GUI window
-        shell: pwsh
-        run: |
-          $exe = (Resolve-Path "dist/VPN-Network-Toolkit.exe").Path
-          $process = Start-Process -FilePath $exe -PassThru
+          $p=Start-Process -FilePath $exe -ArgumentList @('--uwp-loopback-apply') -PassThru
+          if (!$p.WaitForExit(10000)) { $p.Kill(); throw 'Invalid UWP invocation hung' }
+          if ($p.ExitCode -ne 2) { throw "Invalid UWP invocation returned $($p.ExitCode)" }
+          $p=Start-Process -FilePath $exe -PassThru
           try {
-            $shown = $false
-            for ($i = 0; $i -lt 24; $i++) {
+            $shown=$false
+            for ($i=0; $i -lt 40; $i++) {
               Start-Sleep -Milliseconds 500
-              $windows = Get-Process -Name "VPN-Network-Toolkit" -ErrorAction SilentlyContinue
-              if ($windows | Where-Object { $_.MainWindowTitle -eq "VPN Network Toolkit" }) {
-                $shown = $true
-                break
-              }
+              $p.Refresh()
+              if ($p.HasExited) { throw "GUI exited: $($p.ExitCode)" }
+              if ($p.MainWindowTitle -eq 'VPN Network Toolkit') { $shown=$true; break }
             }
-            if (-not $shown) {
-              throw "Frozen CustomTkinter GUI did not present its main window."
-            }
-            Write-Host "Frozen CustomTkinter GUI displayed successfully."
-          }
-          finally {
-            Get-Process -Name "VPN-Network-Toolkit" -ErrorAction SilentlyContinue |
-              Stop-Process -Force -ErrorAction SilentlyContinue
-          }
-
-      - name: Save PyInstaller build cache
-        uses: actions/cache/save@v5
-        with:
-          path: build/VPN-Network-Toolkit
-          key: vpn-generator-pyinstaller-${{ runner.os }}-py314-ctk6-${{ hashFiles('tools/*.py', 'tests/*.py') }}-${{ github.run_id }}
-
+            if (!$shown) { throw 'Tauri main window not found' }
+          } finally { if (!$p.HasExited) { $p.Kill(); $p.WaitForExit() } }
+          $file=Get-Item $exe
+          $hash=(Get-FileHash -Algorithm SHA256 $exe).Hash
+          "Executable: $($file.Length) bytes; SHA256: $hash" | Tee-Object -FilePath target/audit/executable.txt
       - name: Upload executable
-        if: github.event_name != 'pull_request'
         id: uploaded_artifact
         uses: actions/upload-artifact@v7
         with:
           name: VPN-Network-Toolkit-win-x64
-          path: dist/VPN-Network-Toolkit.exe
+          path: tools/toolkit-rust/target/release/VPN-Network-Toolkit.exe
           archive: false
           if-no-files-found: error
           retention-days: 30
+      - name: Upload build audit
+        uses: actions/upload-artifact@v7
+        with:
+          name: VPN-Network-Toolkit-Rust-build-audit
+          path: tools/toolkit-rust/target/audit/
+          if-no-files-found: error
+          retention-days: 14
 
       - name: Keep only the latest successful build artifact
         if: github.event_name != 'pull_request'
@@ -268,6 +134,7 @@ jobs:
           script: |
             const { owner, repo } = context.repo;
             const names = ["VPN-Network-Toolkit-win-x64","VPN-Network-Toolkit.exe",
+                           "VPN-Network-Toolkit-Rust-win-x64","VPN-Network-Toolkit-Rust-preview-win-x64",
                            "VPN-Mihomo-Generator-win-x64","VPN-Mihomo-Generator.exe"];
             const keepId = Number('${{ steps.uploaded_artifact.outputs.artifact-id }}');
             if (!Number.isSafeInteger(keepId) || keepId <= 0) {
