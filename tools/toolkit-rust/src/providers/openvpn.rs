@@ -166,7 +166,7 @@ pub fn generate(vendor:Vendor,mut nodes:Vec<Node>,username:&str,password:&str,ou
             let path=location::endpoint_path(&country,&endpoint,&multi)?;
             let relative=path.split('\\').fold(PathBuf::new(),|p,part|p.join(part)).join(vendor.filename);
             let anchor=if vendor.all_node_anchor{all.as_slice()}else{members.as_slice()};
-            let doc=render(vendor,&members,anchor,username,password,&format!("Endpoint: {endpoint} | vendor: {} | transports: UDP + TCP",vendor.label))?;
+            let doc=render(vendor,&members,anchor,username,password,&format!("Endpoint: {endpoint} | vendor: {} | transports: UDP + TCP\n# Source endpoint stem: {endpoint}",vendor.label))?;
             ensure!(docs.insert(relative,doc).is_none(),"Duplicate endpoint output path");
             topology.push(path);
         }

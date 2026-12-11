@@ -13,7 +13,7 @@ pub fn atomic_write(path:&Path,bytes:&[u8])->Result<()>{
     pending.persist(path).map_err(|e|e.error)?;
     Ok(())
 }
-fn managed_paths(root:&Path,filename:&str,paths:&mut Vec<PathBuf>)->Result<()>{
+pub(crate) fn managed_paths(root:&Path,filename:&str,paths:&mut Vec<PathBuf>)->Result<()>{
     if !root.is_dir(){return Ok(());}
     for entry in fs::read_dir(root)?{
         let entry=entry?;
