@@ -217,12 +217,16 @@ mod tests {
         assert_eq!(open(seal(&payload,"test")?,"test")?,payload);
         let before=target.clone();
         assert!(merge_uwp_snapshot(&mut target,&old,Some(&json!({}))).is_err());
+        assert_eq!(target,before);
         let complete=json!({"Type":"UWP-LoopbackExemptions","Schema":3,"ExportedAt":"2026-12-11T01:00:00Z","UnresolvedCount":1,
             "Exemptions":[{"ObservedSID":"S-1-15-2-123","ObservationOnly":true}]});
         assert!(merge_uwp_snapshot(&mut target,&old,Some(&complete))?);
         let saved=crate::windows::uwp::cached_from(&target)?.unwrap();
         assert_eq!(saved["Exemptions"][0]["ObservedSID"],"S-1-15-2-123");
         assert_eq!(saved["Exemptions"][0]["ObservationOnly"],true);
+        let before=target.clone();
+        let mut invalid=complete;invalid["UnresolvedCount"]=json!(0);
+        assert!(merge_uwp_snapshot(&mut target,&old,Some(&invalid)).is_err());
         assert_eq!(target,before);
         Ok(())
     }
