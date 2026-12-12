@@ -1,7 +1,7 @@
 {
   "ads-antiad": "e3c4a2adf8e257e2bcc8df5b4c8c41ffc0d527053d787ff1691dd676c014650b",
   "ads-loyalsoldier": "a1ccd2d1bd7477ff39893cd68dd5e27bf85afc9677c11b9f74ec907a203a40c4",
-  "ads-popup": "746d42d05999e126776454c2ce15a14a7746f5a26379296889b23028ec80da6b",
+  "ads-popup": "7373c40e04bc9c07be6796bef39baaec997cec3cc06da077faee8f2629ea8d3e",
   "privacy-cname-adguard": "4f974b2ba5f87edbe4f6293dea9d8ddeba7ea06646f6d39e8ff2945875aeed01",
   "privacy-native-amazon": "e0d96aa3c9ca046b5989ee58e5f7b584de31538f73ee734159e852ec58c15fc6",
   "privacy-native-apple": "1024acf1b710ddcb5c598078750199d639a295c091897c3c760f1c1c6f825423",
@@ -15,12 +15,12 @@
   "privacy-native-winoffice": "be71c41dba87ea32108f86bc4fe829b26951e658912f130da100ad4031f8226f",
   "privacy-native-xiaomi": "f6969caa18798ba2781073939f7477e6f90c0d9cfc4c1ba5ffe70d5ad739eb83",
   "security-dyndns": "f552494a7ec5066f8b9cbb339735bbf5b193ae05711b0f1a77b0023f95532ca2",
-  "security-fake": "e5c379b13e9eed9e1a0272520eb8bae54ae964b17bb3c1b81d401876bf6b1906",
+  "security-fake": "14efdcf96442dcc6461c51d6a17814f5a78742cea845c871365508dba4da7c46",
   "security-hoster": "eae0738952bc92d2dfe469bd343cdc0089189cedbc4b10231b07f446b52d1669",
   "security-ip-feodo": "7c72fe807208617db78267d93ec45b2ef020c7cbcd2127b271d57a659f300bd8",
   "security-ip-hagezi": "42fc5cc5225ef393416f38443642a8f0b82173d3d652a58ea74be2a5c40714be",
   "security-ip-phishing": "e04cf6bf2f80cdf24c4e4fac2d08d4201e5a7ab52c4b7496364f0bc988f82e93",
-  "security-metamask": "60496b7291b79a50cb621b164ec11379e59d76fd4fd1aa92bbb1b92d814e7618",
+  "security-metamask": "8a08522fff9eb2f1cfad694fddaccbd392c8a09292fa42005d4ed382560e3936",
   "security-phishing": "3e9ed4421128e8e39a69e809ac48e3bbf6451b0b908c22248ff8b1f7cb7bfc25",
-  "security-threat": "461a10107b6324d6175f915ad38fdbba0e274eb7c0835f0436ab87505ba5d6fd"
+  "security-threat": "21d7d83ddae8a1baf66765dff991c3d7d66cfca96d19ab298b12786d9e389b65"
 }
