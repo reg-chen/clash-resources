@@ -268,6 +268,16 @@ jobs:
           gzip -dc "$RUNNER_TEMP/mihomo.gz" > "$RUNNER_TEMP/mihomo"
           chmod +x "$RUNNER_TEMP/mihomo"
           "$RUNNER_TEMP/mihomo" -v
+      - name: Verify mixed IPv4 and IPv6 MRS round trip
+        shell: bash
+        run: |
+          set -euo pipefail
+          work=$(mktemp -d)
+          trap 'rm -rf -- "$work"' EXIT
+          printf '8.8.8.8/32\n2606:4700::1111/128\n' > "$work/input.txt"
+          "$RUNNER_TEMP/mihomo" convert-ruleset ipcidr text "$work/input.txt" "$work/mixed.mrs"
+          "$RUNNER_TEMP/mihomo" convert-ruleset ipcidr mrs "$work/mixed.mrs" "$work/output.txt"
+          diff -u <(LC_ALL=C sort -u "$work/input.txt") <(LC_ALL=C sort -u "$work/output.txt")
       - name: Compare five published MRS outputs using archived inputs
         run: tools/mrs-rust/target/release/mrs-builder snapshot-check . "$RUNNER_TEMP/mihomo"
       - name: Collect Linux dependency licenses

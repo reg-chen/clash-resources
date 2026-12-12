@@ -74,8 +74,8 @@
 <dialog id="source-dialog"><form id="source-form"><h2 id="source-title">情報來源</h2>
 <div class="form-grid"><label for="source-name">名稱</label><input id="source-name" required pattern="(security|privacy|ads)-[a-z0-9]+(-[a-z0-9]+)*" maxlength="100" placeholder="security-example">
 <label for="source-url">HTTPS URL</label><input id="source-url" type="url" required maxlength="4096">
-<label for="source-format">資料類型</label><select id="source-format"><option value="domain:text">Domain · Text</option><option value="domain:yaml">Domain · YAML</option><option value="domain:mrs">Domain · MRS</option><option value="ipcidr:text">IPv4 · Text</option><option value="ipcidr:yaml">IPv4 · YAML</option><option value="ipcidr:mrs">IPv4 · MRS</option><option value="ipcidr:jsonl">IPv4 · Spamhaus JSONL</option><option value="domain-ipcidr:json">Domain / IPv4 · MetaMask JSON</option></select></div>
-<p class="muted">名稱前綴決定合併分類：security / privacy / ads。IPv4 歸 security。</p>
+<label for="source-format">資料類型</label><select id="source-format"><option value="domain:text">Domain · Text</option><option value="domain:yaml">Domain · YAML</option><option value="domain:mrs">Domain · MRS</option><option value="ipcidr:text">IP · Text</option><option value="ipcidr:yaml">IP · YAML</option><option value="ipcidr:mrs">IP · MRS</option><option value="ipcidr:jsonl">IP · Spamhaus JSONL</option><option value="domain-ipcidr:json">Domain / IP · MetaMask JSON</option></select></div>
+<p class="muted">名稱前綴決定合併分類：security / privacy / ads。IP 歸 security。</p>
 <div class="actions dialog-actions"><button type="submit" class="primary">確定</button><button type="button" id="source-close">取消</button></div></form></dialog>
 <dialog id="settings-dialog"><h2>設定匯入／匯出</h2><p class="muted">匯出已儲存的 MRS 來源、VPN、Controller、DNS / TLS 與排程設定。未勾選的帳密不會匯出。</p>
 <p id="backup-uwp-status" class="muted">讀取 UWP 暫存中</p>

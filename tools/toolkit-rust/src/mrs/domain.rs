@@ -1,7 +1,7 @@
 use anyhow::{bail, ensure, Context, Result};
 use serde_json::Value;
 use std::{collections::HashSet, net::IpAddr};
-use super::ip::{is_public_host, Network};
+use super::ip::{is_public_ip, Network};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Format { Text, Yaml }
@@ -112,7 +112,7 @@ fn entries<'a>(config: &'a Value, a: &str, b: &str) -> Result<&'a Vec<Value>> {
 
 pub struct Mixed {
     pub domains: HashSet<String>,
-    pub ipv4: HashSet<Network>,
+    pub ips: HashSet<Network>,
     pub excluded: Vec<String>,
     pub skipped: Vec<Skipped>,
 }
@@ -129,15 +129,14 @@ pub fn parse_metamask(raw: &[u8]) -> Result<Mixed> {
             Entry::Ip(ip) => { allowed_ips.insert(ip); }
         }
     }
-    let mut result = Mixed { domains: HashSet::new(), ipv4: HashSet::new(), excluded: vec![], skipped: vec![] };
+    let mut result = Mixed { domains: HashSet::new(), ips: HashSet::new(), excluded: vec![], skipped: vec![] };
     for (i, value) in block.iter().enumerate() {
         match classify(value.as_str().unwrap(), false) {
-            Ok(Entry::Ip(IpAddr::V4(ip))) => {
-                if allowed_ips.contains(&IpAddr::V4(ip)) || !is_public_host(ip) {
+            Ok(Entry::Ip(ip)) => {
+                if allowed_ips.contains(&ip) || !is_public_ip(ip) {
                     result.excluded.push(ip.to_string());
-                } else { result.ipv4.insert(Network::host(ip)); }
+                } else { result.ips.insert(Network::host_ip(ip)); }
             }
-            Ok(Entry::Ip(IpAddr::V6(_))) => result.skipped.push(Skipped { row: i+1, reason: "IPv6 outside IPv4 provider scope" }),
             Ok(Entry::Domain(d)) => {
                 let excepted = allowed_domains.contains(&d)
                     || d.match_indices('.').any(|(i, _)| allowed_domains.contains(&d[i+1..]));
@@ -146,7 +145,7 @@ pub fn parse_metamask(raw: &[u8]) -> Result<Mixed> {
             Err(_) => result.skipped.push(Skipped { row: i+1, reason: "non-domain/IP token" }),
         }
     }
-    ensure!(!result.domains.is_empty() || !result.ipv4.is_empty(), "Empty MetaMask explicit blocklist");
+    ensure!(!result.domains.is_empty() || !result.ips.is_empty(), "Empty MetaMask explicit blocklist");
     Ok(result)
 }
 
@@ -168,12 +167,12 @@ mod tests {
     }
     #[test]
     fn metamask_exceptions_are_source_local_and_suffix_aware() -> Result<()> {
-        let raw = br#"{"blocklist":["bad.example","a.safe.example","safe.example","8.8.8.8","1.1.1.1","127.0.0.1","2001:db8::1","https://example.com","x.xn--bcher-kva.example"],"allowlist":["safe.example","8.8.8.8","b\u00fccher.example"],"fuzzylist":["ignored.example"]}"#;
+        let raw = br#"{"blocklist":["bad.example","a.safe.example","safe.example","8.8.8.8","1.1.1.1","127.0.0.1","2001:db8::1","2606:4700::1111","2606:4700::2222","https://example.com","x.xn--bcher-kva.example"],"allowlist":["safe.example","8.8.8.8","2606:4700:0:0:0:0:0:2222","b\u00fccher.example"],"fuzzylist":["ignored.example"]}"#;
         let parsed = parse_metamask(raw)?;
         assert_eq!(parsed.domains, ["bad.example".to_owned()].into_iter().collect());
-        assert_eq!(parsed.ipv4, [Network::host("1.1.1.1".parse()?)].into_iter().collect());
-        assert_eq!(parsed.excluded.len(), 2);
-        assert_eq!(parsed.skipped.len(), 2);
+        assert_eq!(parsed.ips, [Network::host("1.1.1.1".parse()?),Network::host_ip("2606:4700::1111".parse()?)].into_iter().collect());
+        assert_eq!(parsed.excluded.len(), 4);
+        assert_eq!(parsed.skipped.len(), 1);
         assert!(parse_metamask(br#"{"blocklist":["bad.example"],"allowlist":["*.example"]}"#).is_err());
         Ok(())
     }

@@ -63,10 +63,11 @@ pub fn render(domains:&DomainSets,ips:&IpSets,excluded:&BTreeMap<String,usize>,n
     }
     if !ips.is_empty(){
         let union=counts(ips.values());
-        out.push_str(&format!("## SECURITY-IP（聯集 {}）\n\n統計單位：交給 IPv4 MRS 編譯器的公網 CIDR 字串（一般來源為 /32，DROP 保留原網段）；僅計算完全相同的 CIDR，不計算網段涵蓋。排除數為不符合建置政策的原始項目數。\n與網域統計分開計算；合法空來源仍列出。\n\n| 來源 | 有效 IPv4 | 與同組其他來源重疊 | 同組獨有 | 排除項目 |\n|---|---:|---:|---:|---:|\n",comma(union.len())));
+        out.push_str(&format!("## SECURITY-IP（聯集 {}）\n\n統計單位：交給 IP MRS 編譯器的公網 CIDR 字串（一般來源為 /32 或 /128，DROP 保留原網段）；僅計算完全相同的 CIDR，不計算網段涵蓋。排除數為不符合建置政策的原始項目數。\n與網域統計分開計算；合法空來源仍列出。\n\n| 來源 | 有效 IPv4 | 有效 IPv6 | 與同組其他來源重疊 | 同組獨有 | 排除項目 |\n|---|---:|---:|---:|---:|---:|\n",comma(union.len())));
         for (name,set) in ips{
             let overlap=set.iter().filter(|v|union.get(*v).copied().unwrap_or(0)>1).count();
-            out.push_str(&format!("| {name} | {} | {} | {} | {} |\n",comma(set.len()),comma(overlap),comma(set.len()-overlap),comma(*excluded.get(name).unwrap_or(&0))));
+            let v6=set.iter().filter(|n|n.is_ipv6()).count();
+            out.push_str(&format!("| {name} | {} | {} | {} | {} | {} |\n",comma(set.len()-v6),comma(v6),comma(overlap),comma(set.len()-overlap),comma(*excluded.get(name).unwrap_or(&0))));
         }
         let total:usize=ips.values().map(HashSet::len).sum();
         out.push_str(&format!("\n合併前有效項目數（各來源加總）：{}；去除跨來源重複：{}。\n\n",comma(total),comma(total-union.len())));

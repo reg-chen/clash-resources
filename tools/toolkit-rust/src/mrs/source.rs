@@ -8,6 +8,7 @@ use super::ip;
 
 pub const FEODO: &str = "https://feodotracker.abuse.ch/downloads/ipblocklist_recommended.txt";
 pub const SPAMHAUS: &str = "https://www.spamhaus.org/drop/drop_v4.json";
+pub const SPAMHAUS_V6: &str = "https://www.spamhaus.org/drop/drop_v6.json";
 pub const FROGEYE: &str = "https://hostfiles.frogeye.fr/firstparty-trackers.txt";
 const DAY: Duration = Duration::from_secs(86400);
 const LIMIT: u64 = 256 * 1024 * 1024;
@@ -24,6 +25,7 @@ impl Source {
     pub fn behavior(&self) -> &str { self.string("behavior") }
     pub fn live(&self) -> bool { self.string("source_type") == "live" }
     pub fn local_only(&self) -> bool { self.string("distribution") == "local" }
+    pub fn spamhaus_ipv6(&self)->Option<bool>{match self.url(){SPAMHAUS=>Some(false),SPAMHAUS_V6=>Some(true),_=>None}}
     pub fn category(&self) -> &str { self.name().split('-').next().unwrap_or("") }
 
     pub fn validate(&self, public: bool) -> Result<()> {
@@ -43,8 +45,8 @@ impl Source {
                 && !self.url().chars().any(char::is_whitespace), "Source requires HTTPS without embedded credentials or fragment");
             ensure!(matches!((self.format(),self.behavior()),
                 ("text" | "yaml" | "mrs", "") | ("text" | "yaml" | "mrs" | "jsonl", "ipcidr") | ("json", "domain-ipcidr")), "Unsupported source format/behavior");
-            ensure!(self.behavior().is_empty() || self.category() == "security", "IPv4 and mixed rules belong to security");
-            if self.url()==SPAMHAUS { ensure!(self.format()=="jsonl" && self.behavior()=="ipcidr", "Invalid Spamhaus feed type"); }
+            ensure!(self.behavior().is_empty() || self.category() == "security", "IP and mixed rules belong to security");
+            if self.spamhaus_ipv6().is_some() { ensure!(self.format()=="jsonl" && self.behavior()=="ipcidr", "Invalid Spamhaus feed type"); }
             if self.url()==FEODO { ensure!(self.format()=="text" && self.behavior()=="ipcidr", "Invalid Feodo feed type"); }
             if self.url()==FROGEYE { ensure!(self.format()=="text" && self.behavior().is_empty(), "Invalid Frogeye feed type"); }
             return Ok(());
@@ -53,6 +55,7 @@ impl Source {
             let expected = match self.url() {
                 FEODO => ("security-ip-feodo","text","ipcidr",false),
                 SPAMHAUS => ("security-ip-spamhaus","jsonl","ipcidr",true),
+                SPAMHAUS_V6 => ("security-ip-spamhaus-v6","jsonl","ipcidr",true),
                 FROGEYE => ("privacy-cname-frogeye","text","",true),
                 _ => bail!("Unsupported live source: {name}"),
             };
@@ -147,7 +150,7 @@ fn validate_selection(selected:&[Source])->Result<()> {
     for category in super::merge::CATEGORIES {
         ensure!(selected.iter().any(|s| s.category() == category && s.behavior() != "ipcidr"), "至少選擇一個 {category} 網域來源。");
     }
-    ensure!(selected.iter().any(|s| matches!(s.behavior(),"ipcidr" | "domain-ipcidr")), "至少選擇一個 IPv4 來源。");
+    ensure!(selected.iter().any(|s| matches!(s.behavior(),"ipcidr" | "domain-ipcidr")), "至少選擇一個 IP 來源。");
     Ok(())
 }
 pub fn select(ids: &[String]) -> Result<Vec<Source>> {
@@ -226,17 +229,19 @@ pub fn atomic_write(path: &Path, raw: &[u8]) -> Result<()> {
 /// Caller must hold the shared Local MRS build lock before invoking this.
 pub fn fetch_source(source: &Source, cache: &Path, fetcher: &impl Fetcher, sink: &mut dyn Sink) -> Result<Vec<u8>> {
     source.validate(false)?;
-    if source.url() != SPAMHAUS { return fetcher.fetch(source, 3, sink); }
+    if source.spamhaus_ipv6().is_none() { return fetcher.fetch(source, 3, sink); }
     spamhaus(source, cache, fetcher, sink, SystemTime::now())
 }
 
 fn spamhaus(source: &Source, cache: &Path, fetcher: &impl Fetcher, sink: &mut dyn Sink, now: SystemTime) -> Result<Vec<u8>> {
     fs::create_dir_all(cache)?;
-    let target = cache.join("spamhaus-drop-v4.jsonl");
-    let attempt = cache.join("spamhaus-drop-v4.attempt");
+    let ipv6=source.spamhaus_ipv6().context("Not a Spamhaus DROP source")?;
+    let family=if ipv6{"v6"}else{"v4"};
+    let target=cache.join(format!("spamhaus-drop-{family}.jsonl"));
+    let attempt=cache.join(format!("spamhaus-drop-{family}.attempt"));
     let mut stale = None;
     if target.is_file() {
-        match fs::read(&target).ok().and_then(|raw| ip::parse_spamhaus(&raw).ok().map(|_| raw)) {
+        match fs::read(&target).ok().and_then(|raw| ip::parse_spamhaus(&raw,Some(ipv6)).ok().map(|_| raw)) {
             Some(raw) => {
                 let a = age(&target, now)?;
                 if a < DAY { return Ok(raw); }
@@ -255,7 +260,7 @@ fn spamhaus(source: &Source, cache: &Path, fetcher: &impl Fetcher, sink: &mut dy
         return fallback("download already attempted within 24 hours", stale, sink);
     }
     atomic_write(&attempt, b"")?;
-    match fetcher.fetch(source, 1, sink).and_then(|raw| { ip::parse_spamhaus(&raw)?; Ok(raw) }) {
+    match fetcher.fetch(source, 1, sink).and_then(|raw| { ip::parse_spamhaus(&raw,Some(ipv6))?; Ok(raw) }) {
         Ok(raw) => { atomic_write(&target, &raw)?; Ok(raw) }
         Err(_) => fallback("download or validation failed", stale, sink),
     }
@@ -269,12 +274,13 @@ mod tests {
     impl Sink for Log { fn emit(&mut self, _: &str) -> Result<()> { Ok(()) } }
     struct Mock { calls: Cell<usize>, fail: bool }
     const RAW: &[u8] = b"{\"cidr\":\"8.8.8.0/24\"}\n{\"type\":\"metadata\",\"timestamp\":1,\"copyright\":\"test\"}\n";
+    const RAW_V6:&[u8]=b"{\"cidr\":\"2a00:1450::/32\"}\n{\"type\":\"metadata\",\"timestamp\":1,\"copyright\":\"test\"}\n";
     impl Fetcher for Mock {
-        fn fetch(&self, _: &Source, attempts: u32, _: &mut dyn Sink) -> Result<Vec<u8>> {
+        fn fetch(&self, source: &Source, attempts: u32, _: &mut dyn Sink) -> Result<Vec<u8>> {
             self.calls.set(self.calls.get()+1);
             assert_eq!(attempts,1);
             if self.fail { bail!("mock failure"); }
-            Ok(RAW.to_vec())
+            Ok(if source.spamhaus_ipv6()==Some(true){RAW_V6.to_vec()}else{RAW.to_vec()})
         }
     }
     #[test]
@@ -305,6 +311,21 @@ mod tests {
         assert!(profile_definitions(&serde_json::json!([defs.last(),defs.last()])).is_err());
         assert!(profile_definitions(&serde_json::json!([]))?.is_empty());
         assert!(select_profile(&serde_json::json!([])).is_err());
+        Ok(())
+    }
+    #[test]
+    fn drop_families_have_independent_caches()->Result<()>{
+        let sources=catalog()?;
+        let v4=sources.iter().find(|s|s.url()==SPAMHAUS).unwrap();
+        let v6=sources.iter().find(|s|s.url()==SPAMHAUS_V6).unwrap();
+        let dir=tempfile::tempdir()?;
+        let ok=Mock{calls:Cell::new(0),fail:false};
+        for _ in 0..2{
+            assert_eq!(fetch_source(v4,dir.path(),&ok,&mut Log)?,RAW);
+            assert_eq!(fetch_source(v6,dir.path(),&ok,&mut Log)?,RAW_V6);
+        }
+        assert_eq!(ok.calls.get(),2);
+        assert!(v6.local_only() && v6.validate(true).is_err());
         Ok(())
     }
     #[test]

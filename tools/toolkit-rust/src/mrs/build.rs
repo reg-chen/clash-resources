@@ -46,26 +46,26 @@ pub fn compile(prepared:&mut Prepared,entries:&[Source],custom:&BTreeMap<String,
             (fs::read(target)?,"text")
         }else{(raw,entry.format())};
         if entry.behavior()=="ipcidr"{
-            let p=if format=="jsonl"{ip::parse_spamhaus(&raw)?}
+            let p=if format=="jsonl"{ip::parse_spamhaus(&raw,entry.spamhaus_ipv6())?}
                 else if entry.entry.get("source_type").and_then(serde_json::Value::as_str)==Some("custom") && entry.url()!=source::FEODO {
                     ip::parse_networks(&raw,format=="yaml")?
                 }else{ip::parse_hosts(&raw,entry.url()==source::FEODO)?};
-            sink.emit(&format!("IP {name}: {} public IPv4 CIDR entries; excluded {} non-global",p.rules.len(),p.excluded.len()))?;
-            if !p.excluded.is_empty(){skipped.push(format!("{name}: excluded {} non-global IPv4: {}",p.excluded.len(),p.excluded.iter().take(5).cloned().collect::<Vec<_>>().join(", ")));}
+            sink.emit(&format!("IP {name}: {} public IP CIDR entries; excluded {} non-global",p.rules.len(),p.excluded.len()))?;
+            if !p.excluded.is_empty(){skipped.push(format!("{name}: excluded {} non-global IP: {}",p.excluded.len(),p.excluded.iter().take(5).cloned().collect::<Vec<_>>().join(", ")));}
             excluded.insert(name.into(),p.excluded.len());
             groups.add_ips(p.rules.clone());
             ips.insert(name.into(),p.rules);
         }else if entry.format()=="json"{
             let p=domain::parse_metamask(&raw)?;
-            sink.emit(&format!("JSON {name}: {} explicit domains; {} public IPv4; excluded {} IPv4; skipped {} unsupported entries",p.domains.len(),p.ipv4.len(),p.excluded.len(),p.skipped.len()))?;
-            if !p.skipped.is_empty(){skipped.push(format!("{name}: skipped {} unsupported entries (including IPv6)",p.skipped.len()));}
-            if !p.excluded.is_empty(){skipped.push(format!("{name}: excluded {} allowlisted/non-global IPv4",p.excluded.len()));}
-            notes.push(format!("{name}: 網域與公網 IPv4 分開統計；各自套用來源自身 allowlist，不納入 fuzzylist。IPv4 排除數包含允許清單及非公網位址。"));
+            sink.emit(&format!("JSON {name}: {} explicit domains; {} public IP; excluded {} IP; skipped {} unsupported entries",p.domains.len(),p.ips.len(),p.excluded.len(),p.skipped.len()))?;
+            if !p.skipped.is_empty(){skipped.push(format!("{name}: skipped {} unsupported entries",p.skipped.len()));}
+            if !p.excluded.is_empty(){skipped.push(format!("{name}: excluded {} allowlisted/non-global IP",p.excluded.len()));}
+            notes.push(format!("{name}: 網域與公網 IP 分開統計；各自套用來源自身 allowlist，不納入 fuzzylist。IP 排除數包含允許清單及非公網位址。"));
             excluded.insert(name.into(),p.excluded.len());
-            groups.add_ips(p.ipv4.clone());
+            groups.add_ips(p.ips.clone());
             groups.add_domains(name,p.domains.clone())?;
             domains.insert(name.into(),p.domains);
-            ips.insert(name.into(),p.ipv4);
+            ips.insert(name.into(),p.ips);
         }else{
             let format=match format{"text"=>Format::Text,"yaml"=>Format::Yaml,_=>anyhow::bail!("Unsupported domain format")};
             let p=domain::parse(&raw,format,false,format==Format::Text)?;

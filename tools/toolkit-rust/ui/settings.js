@@ -36,7 +36,7 @@ $("source-form").onsubmit=e=>{
     const url=new URL(source);
     if(url.protocol!=="https:"||url.username||url.password||url.hash||/\s/.test(source))throw Error("請輸入不含帳密或 fragment 的 HTTPS URL");
     if(editableSources.some((s,i)=>s.name===name&&i!==editingSource)||["security-custom","ads-custom","privacy-custom"].includes(name))throw Error("來源名稱重複或為保留名稱");
-    if(behavior&& !name.startsWith("security-"))throw Error("IPv4 及混合來源須歸 security");
+    if(behavior&& !name.startsWith("security-"))throw Error("IP 及混合來源須歸 security");
     const old=editableSources[editingSource];
     const unchanged=old&&old.name===name&&old.source===source&&old.format===format&&(old.behavior||"")===behavior;
     const item=unchanged?old:{name,source,format,...(behavior?{behavior}:{}),source_type:"custom",enabled:old?.enabled??true};

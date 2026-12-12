@@ -1,6 +1,6 @@
 # Toolkit 設定與來源可攜性
 
-首次啟動初始化完整 MRS 來源清單；既有名稱清單會遷移並保留原勾選狀態。之後以本機 JSON 為唯一來源，更新 EXE 不會補回已刪除的來源。可新增、編輯、停用、移除、恢復預設、匯入／匯出。HTTPS URL；名稱以 security / privacy / ads 為前綴，IPv4 歸 security。支援 Domain Text/YAML/MRS、IPv4 Text/YAML/MRS、Spamhaus JSONL 與 MetaMask JSON。二進位 MRS 使用既有 converter 反轉為 text 再合併。必要四組輸出仍須完整，否則不覆寫現有 MRS。
+首次啟動初始化完整 MRS 來源清單；既有名稱清單會遷移並保留原勾選狀態。之後以本機 JSON 為唯一來源，更新 EXE 不會補回已刪除的來源。可新增、編輯、停用、移除、恢復預設、匯入／匯出。HTTPS URL；名稱以 security / privacy / ads 為前綴，IP（IPv4／IPv6）歸 security。支援 Domain Text/YAML/MRS、IP Text/YAML/MRS、Spamhaus JSONL 與 MetaMask JSON。二進位 MRS 使用既有 converter 反轉為 text 再合併。IPv4 與 IPv6 共同輸出至 combined-ip.mrs；Spamhaus DROPv4/v6 均為本機來源，個別啟用及快取。必要四組輸出仍須完整，否則不覆寫現有 MRS。
 
 設定備份以 schema_version 1 的 JSON 為交換格式，整合既有 settings.json 與 local-mrs.json；不包含憑證私鑰、MRS 產物、排程 EXE 或管理員授權。預設不含 PIA／Surfshark 帳密及 Controller Secret，可分別勾選；本機帳密使用 Windows CurrentUser DPAPI。備份可明文或以 600,000 次 PBKDF2-HMAC-SHA256、隨機 salt、AES-256-GCM 與隨機 nonce 加密。匯入後敏感欄位重新以本機 DPAPI 保護，未包含者保留本機設定。匯入不會安裝／重新註冊排程，既有 MRS 排程下次執行讀取新來源與設定；變更時間或 WARP 排程路徑需重新安裝。只匯入可信任的設定（URL、輸出目錄及備援執行檔均可能影響未來排程）。
 

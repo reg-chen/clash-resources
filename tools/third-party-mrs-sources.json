@@ -58,6 +58,14 @@
     "distribution": "local"
   },
   {
+    "name": "security-ip-spamhaus-v6",
+    "source": "https://www.spamhaus.org/drop/drop_v6.json",
+    "format": "jsonl",
+    "behavior": "ipcidr",
+    "source_type": "live",
+    "distribution": "local"
+  },
+  {
     "name": "privacy-native-amazon",
     "source": "https://raw.githubusercontent.com/hagezi/dns-blocklists/main/wildcard/native.amazon-onlydomains.txt",
     "format": "text"

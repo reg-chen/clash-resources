@@ -13,19 +13,19 @@
 | --- | --- | --- | --- |
 | [HaGeZi DNS Blocklists](https://github.com/hagezi/dns-blocklists) | TIF Full／Fake／DynDNS／Badware Hoster／TIF IPv4、Native Trackers、Popup Ads 等來源 | **GPL-3.0** | [GPL-3.0](licenses/GPL-3.0.txt) |
 | [Loyalsoldier/clash-rules](https://github.com/Loyalsoldier/clash-rules) | `reject.txt` 廣告規則 | **GPL-3.0** | [GPL-3.0](licenses/GPL-3.0.txt) |
-| [Phishing.Database](https://github.com/Phishing-Database/Phishing.Database) | Phishing domain／ACTIVE IPv4 feed | **MIT** | [原作者及 MIT 全文](licenses/MIT-Phishing.Database.txt) |
-| [MetaMask eth-phishing-detect](https://github.com/MetaMask/eth-phishing-detect) | `src/config.json` Web3 phishing domain／IPv4 blocklist | **DBAD v1.2** | [原作者及完整授權](licenses/DBAD-1.2-MetaMask.txt) |
+| [Phishing.Database](https://github.com/Phishing-Database/Phishing.Database) | Phishing domain／ACTIVE IP feed | **MIT** | [原作者及 MIT 全文](licenses/MIT-Phishing.Database.txt) |
+| [MetaMask eth-phishing-detect](https://github.com/MetaMask/eth-phishing-detect) | `src/config.json` Web3 phishing domain／IP blocklist | **DBAD v1.2** | [原作者及完整授權](licenses/DBAD-1.2-MetaMask.txt) |
 | [abuse.ch Feodo Tracker](https://feodotracker.abuse.ch/blocklist/) | Recommended Botnet C2 IPv4 feed | **CC0** | [服務條款 §3.4](https://abuse.ch/terms-of-use/)、[CC0 全文](https://creativecommons.org/publicdomain/zero/1.0/legalcode) |
 | [AdGuard CNAME Trackers](https://github.com/AdguardTeam/cname-trackers) | CNAME disguised trackers 純網域清單 | **MIT** | [MIT 全文](licenses/MIT-AdGuard-CNAME.txt) |
 | [Frogeye First-party Trackers](https://hostfiles.frogeye.fr/) | 本機下載及合併第一方追蹤網域，不公開散布 | 產生工具為 MIT；資料再散布授權未獨立確認 | [上游工具授權](https://git.frogeye.fr/geoffrey/eulaurarien/src/branch/master/LICENSE) |
-| [Spamhaus DROP](https://www.spamhaus.org/blocklists/do-not-route-or-peer/) | 本機 IPv4 CIDR 合併；保留原始 JSONL、日期與著作權資訊，每 24 小時至多一次下載 | 專屬使用條款；僅本機使用 | [DROP 使用條款](https://www.spamhaus.org/blocklists/drop-fair-use-policy/) |
+| [Spamhaus DROP](https://www.spamhaus.org/blocklists/do-not-route-or-peer/) | 本機 IPv4／IPv6 CIDR 合併；保留各來源原始 JSONL、日期與著作權資訊，各來源每 24 小時至多一次下載 | 專屬使用條款；僅本機使用 | [DROP 使用條款](https://www.spamhaus.org/blocklists/drop-fair-use-policy/) |
 | [anti-AD](https://github.com/privacy-protection-tools/anti-AD) | `anti-ad-clash.yaml` 廣告規則 | **MIT** | [原作者及 MIT 全文](licenses/MIT-anti-AD.txt) |
 
 2.1 本專案以非營利方式整合及免費散布規則資料。自 2026 年起對上游資料進行格式轉換、擷取、篩選、正規化、分類、去重、合併及 MRS 編譯；經處理之產物不代表上游原始版本。
 
 2.2 GPL-3.0 涵蓋之資料及其適用衍生作品依 GPL-3.0 散布；MIT、DBAD v1.2 等來源保留原授權及著作權告知。不得僅因資料合併而將其他來源擅自重新授權，亦不得以本聲明限制 GPL-3.0 所保障之權利。
 
-2.3 MetaMask 資料（Copyright (C) 2018 kumavis）適用 DBAD v1.2。明確封鎖網域與公網 IPv4 分別編譯，排除自身允許清單涵蓋項目，不納入模糊比對或擴張至子網域。其與 GPL-3.0 之衍生作品授權相容性尚未確認；如有權利異議，將評估獨立散布、調整或停止散布。
+2.3 MetaMask 資料（Copyright (C) 2018 kumavis）適用 DBAD v1.2。明確封鎖網域與公網 IP 分別編譯，排除自身允許清單涵蓋項目，不納入模糊比對或擴張至子網域。其與 GPL-3.0 之衍生作品授權相容性尚未確認；如有權利異議，將評估獨立散布、調整或停止散布。
 
 2.4 對應來源及修改資訊：
 

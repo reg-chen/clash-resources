@@ -29,12 +29,22 @@ jobs:
           ref: main
           persist-credentials: true
       - name: Verify repository Action executable
+        id: builder
         shell: bash
         run: |
           set -euo pipefail
           (cd tools/bin && sha256sum -c SHA256SUMS)
-          tools/bin/mrs-builder-linux-x64 --version
+          actual=$(tools/bin/mrs-builder-linux-x64 --version)
+          expected=$(sed -n 's/^version = "\([^"]*\)"$/\1/p' tools/mrs-rust/Cargo.toml)
+          if [[ "$actual" != "mrs-builder $expected" ]]; then
+            echo 'ready=false' >> "$GITHUB_OUTPUT"
+            echo "::notice::Waiting for verified builder $expected (found $actual); no MRS changes published."
+            printf 'MRS refresh skipped: verified builder %s not yet published.\n' "$expected" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo 'ready=true' >> "$GITHUB_OUTPUT"
+          fi
       - name: Resolve latest Mihomo release
+        if: steps.builder.outputs.ready == 'true'
         id: mihomo_release
         shell: bash
         run: |
@@ -54,6 +64,7 @@ jobs:
           fi
           printf 'tag=%s\nurl=%s\n' "$tag" "$url" >> "$GITHUB_OUTPUT"
       - name: Restore Mihomo cache
+        if: steps.builder.outputs.ready == 'true'
         id: mihomo_cache
         uses: actions/cache/restore@v5
         continue-on-error: true
@@ -63,6 +74,7 @@ jobs:
           restore-keys: |
             mihomo-linux-amd64-stable-v1-
       - name: Reuse validated Mihomo or download new release
+        if: steps.builder.outputs.ready == 'true'
         id: mihomo
         shell: bash
         env:
@@ -112,17 +124,20 @@ jobs:
           printf 'downloaded=%s\n' "$downloaded" >> "$GITHUB_OUTPUT"
           printf '**Mihomo binary:** %s\n' "$source_label" >> "$GITHUB_STEP_SUMMARY"
       - name: Cache newly verified Mihomo
-        if: steps.mihomo.outputs.downloaded == 'true'
+        if: steps.builder.outputs.ready == 'true' && steps.mihomo.outputs.downloaded == 'true'
         uses: actions/cache/save@v5
         continue-on-error: true
         with:
           path: ${{ runner.temp }}/mihomo-cache/mihomo
           key: mihomo-linux-amd64-stable-v1-${{ steps.mihomo_release.outputs.tag }}
       - name: Refresh MRS with repository executable
+        if: steps.builder.outputs.ready == 'true'
         run: tools/bin/mrs-builder-linux-x64 refresh . ./mihomo
       - name: Validate published MRS and profiles
+        if: steps.builder.outputs.ready == 'true'
         run: tools/bin/mrs-builder-linux-x64 verify .
       - name: Commit updated MRS
+        if: steps.builder.outputs.ready == 'true'
         id: commit
         shell: bash
         run: |
@@ -157,6 +172,7 @@ jobs:
           echo "::error::Could not push MRS after 3 rebuild attempts; never force-pushing."
           exit 1
       - name: Summarize changed combined MRS
+        if: steps.builder.outputs.ready == 'true'
         shell: bash
         continue-on-error: true
         env:
@@ -206,7 +222,7 @@ jobs:
             fi
           done <<< "$changed"
       - name: Show source overlap report
-        if: always()
+        if: always() && steps.builder.outputs.ready == 'true'
         shell: bash
         run: |
           if test -s /tmp/mrs-overlap.md; then
@@ -216,7 +232,7 @@ jobs:
             cat /tmp/mrs-skipped.md >> "$GITHUB_STEP_SUMMARY"
           fi
       - name: Purge changed MRS paths, verify CDN
-        if: steps.commit.outputs.changed == 'true'
+        if: steps.builder.outputs.ready == 'true' && steps.commit.outputs.changed == 'true'
         shell: bash
         run: |
           set -euo pipefail
