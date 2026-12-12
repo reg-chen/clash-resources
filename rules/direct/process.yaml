@@ -63,11 +63,6 @@ payload:
   # Customs / import
   - PROCESS-NAME,com.tradevan.android.forms
 
-  # Transportation / taxi
-  - PROCESS-NAME,dbx.taiwantaxi
-  - PROCESS-NAME,com.tmc.mtaxi
-  - PROCESS-NAME,com.taxigo.rider
-
   # Cloud / sync
   - PROCESS-NAME,com.pcloud.pcloud
   - PROCESS-NAME,com.google.android.apps.docs
