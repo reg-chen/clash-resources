@@ -158,24 +158,53 @@ jobs:
           exit 1
       - name: Summarize changed combined MRS
         shell: bash
+        continue-on-error: true
         env:
           MRS_CHANGED: ${{ steps.commit.outputs.changed }}
         run: |
           set -euo pipefail
+          export LC_ALL=C
           changed=''
           if [[ "$MRS_CHANGED" == 'true' ]]; then
-            changed=$(git diff --name-only HEAD^ HEAD -- ':(glob)rules/*/mrs/combined*.mrs')
+            changed=$(git diff --no-renames --name-only HEAD^ HEAD -- ':(glob)rules/*/mrs/combined*.mrs')
           fi
-          {
-            printf '\n### Changed combined MRS\n\n'
-            if [[ -n "$changed" ]]; then
-              while IFS= read -r path; do
-                printf -- '- `%s`\n' "$path"
-              done <<< "$changed"
-            else
-              printf 'No combined MRS changes.\n'
+          printf '\n### Changed combined MRS\n\n' >> "$GITHUB_STEP_SUMMARY"
+          if [[ -z "$changed" ]]; then
+            printf 'No combined MRS changes.\n' >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          work=$(mktemp -d)
+          trap 'rm -rf -- "$work"' EXIT
+
+          decode_rules() {
+            local rev=$1 path=$2 behavior=$3 target=$4 entry
+            entry=$(git ls-tree --name-only "$rev" -- "$path") || return 1
+            if [[ -z "$entry" ]]; then
+              : > "$target"
+              return
             fi
-          } >> "$GITHUB_STEP_SUMMARY"
+            git show "$rev:$path" > "$work/input.mrs" || return 1
+            rm -f "$work/decoded.txt" || return 1
+            ./mihomo convert-ruleset "$behavior" mrs "$work/input.mrs" "$work/decoded.txt" || return 1
+            test -f "$work/decoded.txt" || return 1
+            sort -u "$work/decoded.txt" > "$target" || return 1
+          }
+
+          printf '| MRS | Added | Removed | Net | Total |\n| --- | ---: | ---: | ---: | ---: |\n' >> "$GITHUB_STEP_SUMMARY"
+          while IFS= read -r path; do
+            behavior=domain
+            if [[ "$path" == */combined-ip.mrs ]]; then behavior=ipcidr; fi
+            if decode_rules HEAD^ "$path" "$behavior" "$work/before" &&
+               decode_rules HEAD "$path" "$behavior" "$work/after" &&
+               added=$(comm -13 "$work/before" "$work/after" | wc -l) &&
+               removed=$(comm -23 "$work/before" "$work/after" | wc -l) &&
+               total=$(wc -l < "$work/after"); then
+              printf '| `%s` | +%d | -%d | %+d | %d |\n' "$path" "$added" "$removed" "$((added - removed))" "$total" >> "$GITHUB_STEP_SUMMARY"
+            else
+              echo "::warning::Could not calculate rule changes for $path"
+              printf '| `%s` | N/A | N/A | N/A | N/A |\n' "$path" >> "$GITHUB_STEP_SUMMARY"
+            fi
+          done <<< "$changed"
       - name: Show source overlap report
         if: always()
         shell: bash
