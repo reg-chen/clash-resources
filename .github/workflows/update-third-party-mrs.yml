@@ -156,6 +156,26 @@ jobs:
           done
           echo "::error::Could not push MRS after 3 rebuild attempts; never force-pushing."
           exit 1
+      - name: Summarize changed combined MRS
+        shell: bash
+        env:
+          MRS_CHANGED: ${{ steps.commit.outputs.changed }}
+        run: |
+          set -euo pipefail
+          changed=''
+          if [[ "$MRS_CHANGED" == 'true' ]]; then
+            changed=$(git diff --name-only HEAD^ HEAD -- ':(glob)rules/*/mrs/combined*.mrs')
+          fi
+          {
+            printf '\n### Changed combined MRS\n\n'
+            if [[ -n "$changed" ]]; then
+              while IFS= read -r path; do
+                printf -- '- `%s`\n' "$path"
+              done <<< "$changed"
+            else
+              printf 'No combined MRS changes.\n'
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
       - name: Show source overlap report
         if: always()
         shell: bash
