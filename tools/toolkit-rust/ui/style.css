@@ -75,3 +75,4 @@ dialog{max-height:calc(100vh - 32px);overflow:auto}
 .uwp-state-current{color:var(--current-text);background:var(--current-bg);border-color:var(--current-border)}
 .uwp-state-missing{color:var(--missing-text);background:var(--button);border-color:var(--missing-border)}
 .uwp-empty{padding:8px}
+.log-toolbar{justify-content:space-between;gap:4px}.log-toolbar .actions{gap:4px}.log-toolbar button{padding:6px 9px}.log-toolbar .icon-button{padding:6px}.log-toolbar .icon-button svg{width:16px;height:16px}.log-panel #summary-history{font:12px/1.55 Consolas,"Microsoft JhengHei",monospace}

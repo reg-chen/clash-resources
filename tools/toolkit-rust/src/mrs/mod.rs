@@ -1,4 +1,4 @@
-//! Native MRS preparation. Public CI remains on the existing Python implementation.
+//! Native MRS preparation. Shared Rust parsing and compilation with a separate public adapter.
 pub mod domain;
 pub mod ip;
 pub mod merge;
@@ -9,3 +9,4 @@ pub mod build;
 pub mod compiler;
 pub mod publish;
 pub mod local;
+pub mod summary;

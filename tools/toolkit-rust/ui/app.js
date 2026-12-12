@@ -7,6 +7,55 @@ const log=(scope,message)=>{
   if(node.textContent.length>300000)node.textContent=node.textContent.slice(-240000);
   if(!$("log-panel").hidden)node.scrollTop=node.scrollHeight;
 };
+let summaryMode=false,summaryLoading=false;
+function summaryText(records){
+  if(!records.length)return "尚無 MRS 建置紀錄";
+  const status={updated:"已更新",unchanged:"無 MRS 變更",failed:"失敗"};
+  const phase={prepare:"準備",validate:"驗證",compiler:"編譯器",build:"建置",cleanup:"清理",controller:"Controller"};
+  return records.map(r=>{
+    const date=new Date(r.started),when=Number.isNaN(date.getTime())?r.started:date.toLocaleString("zh-TW",{hour12:false});
+    const lines=[when+" · "+(r.trigger==="gui"?"手動":"CLI／排程"),(status[r.status]??r.status)+" · "+r.duration_secs+"s"+(r.sources===null?"":" · "+r.sources+" 來源")];
+    if(r.root)lines.push(r.root);
+    if(r.status==="failed")lines.push("失敗階段："+(phase[r.phase]??r.phase));
+    for(const change of r.changes){
+      const path=change.path.replace(/^rules\//,"").replace("/mrs/","/");
+      const c=change.counts;
+      lines.push(path);
+      if(c){
+        const net=c.added-c.removed;
+        lines.push("  +"+c.added.toLocaleString()+" / -"+c.removed.toLocaleString()+" · "+(net>=0?"+":"")+net.toLocaleString()+" · Total "+c.total.toLocaleString());
+      }else lines.push("  N/A（無法解碼比較）");
+    }
+    if(r.pending)lines.push("Controller 待重試："+r.pending);
+    return lines.join("\n");
+  }).join("\n\n──────────────────\n\n");
+}
+async function refreshSummary(){
+  if(summaryLoading)return;
+  summaryLoading=true;
+  const node=$("summary-history");
+  try{
+    const next=summaryText(await invoke("mrs_summary_history"));
+    if(node.textContent!==next){const top=node.scrollTop;node.textContent=next;node.scrollTop=top;}
+  }catch(error){node.textContent="無法讀取 Summary："+String(error);}
+  finally{summaryLoading=false;}
+}
+function selectLogMode(summary){
+  summaryMode=summary;
+  $("log").hidden=summary;$("summary-history").hidden=!summary;
+  $("clear-log").hidden=summary;$("refresh-summary").hidden=!summary;
+  for(const [id,selected] of [["log-live",!summary],["log-summary",summary]]){
+    const el=$(id);el.classList.toggle("selected",selected);el.setAttribute("aria-pressed",String(selected));
+  }
+  if(summary)void refreshSummary();
+  else $("log").scrollTop=$("log").scrollHeight;
+}
+$("log-live").onclick=()=>selectLogMode(false);
+$("log-summary").onclick=()=>selectLogMode(true);
+$("refresh-summary").onclick=refreshSummary;
+// Scheduled builds share the same persisted records, even while GUI is open.
+setInterval(()=>{if(summaryMode&&!$("log-panel").hidden)void refreshSummary();},15000);
+window.addEventListener("focus",()=>{if(summaryMode&&!$("log-panel").hidden)void refreshSummary();});
 function setLogVisible(visible){
   $("log-panel").hidden=!visible;
   const toggle=$("log-toggle");
@@ -15,7 +64,8 @@ function setLogVisible(visible){
   toggle.title=visible?"隱藏 Log":"顯示 Log";
   toggle.setAttribute("aria-label",toggle.title);
   if(visible){
-    const node=$("log");node.scrollTop=node.scrollHeight;
+    if(summaryMode)void refreshSummary();
+    else {const node=$("log");node.scrollTop=node.scrollHeight;}
   }
 }
 // Keep the main shell at its pre-toggle width while native resizing catches
@@ -190,8 +240,10 @@ $("mrs-save").onclick=()=>work(async()=>{
 });
 $("mrs-run").onclick=()=>work(async()=>{
   const form=mrsForm();const confirmedRoot=await confirmTakeover(form);
-  const result=await invoke("build_mrs",{form,confirmedRoot});
-  log("mrs",result.pending.length?"MRS 有效；Controller 通知待重試："+result.pending.join(", "):"建置成功："+result.root);
+  try{
+    const result=await invoke("build_mrs",{form,confirmedRoot});
+    log("mrs",result.pending.length?"MRS 有效；Controller 通知待重試："+result.pending.join(", "):"建置成功："+result.root);
+  }finally{if(summaryMode&&!$("log-panel").hidden)void refreshSummary();}
 });
 function providerForm(){
   return {provider:activeProvider,openvpn:$("provider-ov").checked,wireguard:$("provider-wg").checked,udp_zip:$("provider-udp").value.trim(),tcp_zip:$("provider-tcp").value.trim(),out_dir:$("warp-dir").value.trim(),username:$("provider-user").value.trim(),password:$("provider-pass").value,single_file:$("provider-single").value==="true",exclude_streaming:$("provider-exclude").checked,safe_paths:$("provider-safe").checked,remember_credentials:$("provider-remember").checked};

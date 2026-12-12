@@ -4,6 +4,7 @@ use std::{fs::{self, File, OpenOptions}, io::Write, path::{Path, PathBuf}};
 #[derive(Clone, Copy)]
 pub enum LogKind {
     Mrs,
+    MrsSummary,
     Warp,
 }
 
@@ -11,6 +12,7 @@ impl LogKind {
     fn filename(self) -> &'static str {
         match self {
             Self::Mrs => "local-mrs.log",
+            Self::MrsSummary => "local-mrs-summary.json",
             Self::Warp => "warp-generator.log",
         }
     }

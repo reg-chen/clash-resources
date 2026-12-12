@@ -2,9 +2,9 @@
 use anyhow::{ensure,Context,Result};
 use chrono::Local;
 use serde_json::{Map,Value};
-use std::{collections::BTreeMap,fs,path::{Component,Path,PathBuf}};
+use std::{collections::BTreeMap,fs,path::{Component,Path,PathBuf},time::Instant};
 use crate::{controller::{self,Kind},logging::{self,Capture,LogKind,Sink},settings};
-use super::{build,compiler,merge::{self,Converter,ExternalConverter},provenance::{self,Fingerprint,STATE,MANIFEST,HASHES},publish::{self,BuildLock},source::{self,Fetcher,Source,HttpFetcher}};
+use super::{build,compiler,summary,merge::{self,Converter,ExternalConverter},provenance::{self,Fingerprint,STATE,MANIFEST,HASHES},publish::{self,BuildLock},source::{self,Fetcher,Source,HttpFetcher}};
 
 const PROVIDERS:[&str;4]=["combined-security","combined-security-ip","combined-privacy","combined-ads"];
 
@@ -144,7 +144,7 @@ fn remove_old_metadata(root:&Path,sink:&mut impl Sink)->Result<()>{
     Ok(())
 }
 
-fn build_local(valid:&Validated,work:&Path,cache:&Path,exe:&Path,builder:&Path,fetcher:&impl Fetcher,converter:&impl Converter,sink:&mut impl Sink)->Result<()>{
+fn build_local(valid:&Validated,work:&Path,cache:&Path,exe:&Path,builder:&Path,fetcher:&impl Fetcher,converter:&impl Converter,sink:&mut impl Sink,changes:&mut Vec<summary::Change>)->Result<()>{
     let root=&valid.root;
     let mut prepared=build::fetch(&valid.selected,work,cache,fetcher,sink)?;
     let custom=custom_sources(root)?;
@@ -163,12 +163,13 @@ fn build_local(valid:&Validated,work:&Path,cache:&Path,exe:&Path,builder:&Path,f
     // Preserve existing marker contents if any, matching Python's touch().
     if !root.join(".local-mrs").is_file(){paths.push(".local-mrs".into());}
     let changed=publish::publish(stage,root,&paths,work)?;
+    *changes=summary::changes(&changed,stage,work,converter,sink);
     // A failed private metadata write cannot invalidate already committed MRS.
     // The next run will rebuild if metadata is incomplete or inconsistent.
     if let Err(error)=provenance::save_metadata(&metadata,&mut manifest,&fingerprint){
         sink.emit(&format!("[WARN] MRS valid; private build metadata not saved: {error:#}"))?;
     }else{cleanup_old_metadata(root,sink);}
-    sink.emit(&format!("Local MRS: {} sources, {changed} changed files",valid.selected.len()))?;
+    sink.emit(&format!("Local MRS: {} sources, {} changed files",valid.selected.len(),changed.len()))?;
     Ok(())
 }
 
@@ -184,25 +185,36 @@ pub fn run_with_output(profile:Option<Map<String,Value>>,out_dir:Option<&Path>,o
     // Lock before opening (truncating) the shared last-run log.
     let mut log=Capture::open(LogKind::Mrs,None,false,on_message)?;
     let work=base.join("work");
-    log.emit(&Local::now().to_rfc3339())?;
+    let started=Instant::now();
+    let mut record=summary::Record{started:Local::now().to_rfc3339(),duration_secs:0,
+        trigger:if profile.is_some(){"gui"}else{"cli"}.into(),root:None,sources:None,
+        status:"failed".into(),phase:"prepare".into(),pending:0,changes:vec![]};
     let result=(||->Result<Outcome>{
+        log.emit(&record.started)?;
         publish::cleanup_workspace(&work,&mut log)?;
         let profile=match profile{Some(p)=>p,None=>settings::load_profile(&settings::profile_path()?)?};
+        record.phase="validate".into();
         let valid=validate_with_output(&profile,out_dir)?;
+        record.root=Some(valid.root.clone());record.sources=Some(valid.selected.len());
         log.emit(&format!("Output: {}",valid.root.display()))?;
         fs::create_dir_all(&valid.root)?;
         publish::cleanup_legacy(&valid.root)?;
         fs::create_dir_all(&work)?;
+        record.phase="compiler".into();
         let exe=compiler::resolve(&profile,&work,&mut log)?;
         let builder=std::env::current_exe()?;
         let fetcher=HttpFetcher::new()?;
         let converter=ExternalConverter{executable:&exe};
-        build_local(&valid,&work,&base.join("cache"),&exe,&builder,&fetcher,&converter,&mut log)?;
+        record.phase="build".into();
+        build_local(&valid,&work,&base.join("cache"),&exe,&builder,&fetcher,&converter,&mut log,&mut record.changes)?;
+        record.phase="cleanup".into();
         // Remove successful staging and committed transaction before notification.
         publish::cleanup_workspace(&work,&mut log)?;
+        record.phase="controller".into();
         let pending=controller::refresh(&profile,Kind::Rules,&PROVIDERS,settings::notify_mrs(&profile),&mut log);
         if pending.is_empty(){log.emit("MRS build valid; Controller refresh complete or disabled")?;}
         else{log.emit(&format!("MRS build valid; Controller pending: {}",pending.join(", ")))?;}
+        record.pending=pending.len();
         Ok(Outcome{root:valid.root,pending})
     })();
     if let Err(error)=&result{
@@ -210,6 +222,14 @@ pub fn run_with_output(profile:Option<Map<String,Value>>,out_dir:Option<&Path>,o
         if let Err(cleanup)=publish::cleanup_workspace(&work,&mut log){
             let _=log.emit(&format!("Local MRS recovery failed; workspace retained: {cleanup:#}"));
         }
+    }
+    if result.is_ok(){
+        record.status=if record.changes.is_empty(){"unchanged"}else{"updated"}.into();
+        record.phase="done".into();
+    }
+    record.duration_secs=started.elapsed().as_secs();
+    if let Err(error)=summary::append(record){
+        let _=log.emit(&format!("[WARN] MRS summary history not saved: {error:#}"));
     }
     result
 }
@@ -296,7 +316,7 @@ mod tests{
         let valid=validate(&profile)?;
         let exe=d.path().join("mock.exe");fs::write(&exe,b"test")?;
         let mock=Mock{calls:Cell::new(0)};
-        build_local(&valid,&work,&cache,&exe,&exe,&mock,&mock,&mut Log)?;
+        build_local(&valid,&work,&cache,&exe,&exe,&mock,&mock,&mut Log,&mut Vec::new())?;
         publish::cleanup_workspace(&work,&mut Log)?;
         assert_eq!(mock.calls.get(),4);
         assert!(!valid.root.join("sources").exists());
@@ -307,11 +327,11 @@ mod tests{
         assert!(manifest.inputs.iter().all(|i|i.source_snapshot_path.is_none()));
         assert!(metadata.join(STATE).is_file());
         assert_ne!(metadata,provenance::metadata_directory(&cache,&valid.root.join("other")));
-        build_local(&valid,&work,&cache,&exe,&exe,&mock,&mock,&mut Log)?;
+        build_local(&valid,&work,&cache,&exe,&exe,&mock,&mock,&mut Log,&mut Vec::new())?;
         publish::cleanup_workspace(&work,&mut Log)?;
         assert_eq!(mock.calls.get(),4);
         fs::write(valid.root.join(merge::OUTPUTS[0]),b"tampered")?;
-        build_local(&valid,&work,&cache,&exe,&exe,&mock,&mock,&mut Log)?;
+        build_local(&valid,&work,&cache,&exe,&exe,&mock,&mock,&mut Log,&mut Vec::new())?;
         publish::cleanup_workspace(&work,&mut Log)?;
         assert_eq!(mock.calls.get(),8);
         assert_eq!(fs::read(valid.root.join(merge::OUTPUTS[0]))?,b"MOCK-MRS");

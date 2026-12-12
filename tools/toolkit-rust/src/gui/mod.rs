@@ -58,6 +58,13 @@ async fn initial_state()->Reply<Value>{
         }))
     }).await
 }
+// History is read-only and atomically published by the build lock owner;
+ // do not block the GUI behind a running manual build.
+#[tauri::command]
+async fn mrs_summary_history()->Reply<Vec<mrs::summary::Record>>{
+    tauri::async_runtime::spawn_blocking(mrs::summary::history).await
+        .map_err(|e|e.to_string())?.map_err(|e|format!("{e:#}"))
+}
 #[tauri::command]
 async fn mrs_takeover(directory:String)->Reply<Option<String>>{
     blocking(move||{
@@ -199,7 +206,7 @@ pub fn run()->Result<()>{
             if let Some(window)=app.get_webview_window("main"){appearance::prepare_window(window);}
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![initial_state,mrs_takeover,save_mrs,build_mrs,schedule_install,schedule_remove,schedule_status,provider::generate_provider,provider::save_provider,provider::load_accounts,provider::forget_account,export_settings,settings_encrypted,import_settings,export_sources,import_sources,pick_path,controller_settings,save_controller,system::doh_preview,system::doh_generate,system::doh_trust,system::uwp_backup,system::uwp_cache_status,system::uwp_refresh,system::uwp_preview,system::uwp_restore,system::uwp_compare,system::uwp_remove_cache,system::uwp_remove_current,appearance::log_layout,appearance::apply_theme,appearance::save_theme,appearance::reveal_window,license_notices])
+        .invoke_handler(tauri::generate_handler![initial_state,mrs_summary_history,mrs_takeover,save_mrs,build_mrs,schedule_install,schedule_remove,schedule_status,provider::generate_provider,provider::save_provider,provider::load_accounts,provider::forget_account,export_settings,settings_encrypted,import_settings,export_sources,import_sources,pick_path,controller_settings,save_controller,system::doh_preview,system::doh_generate,system::doh_trust,system::uwp_backup,system::uwp_cache_status,system::uwp_refresh,system::uwp_preview,system::uwp_restore,system::uwp_compare,system::uwp_remove_cache,system::uwp_remove_current,appearance::log_layout,appearance::apply_theme,appearance::save_theme,appearance::reveal_window,license_notices])
         .on_window_event(|window,event|{
             if let tauri::WindowEvent::ThemeChanged(theme)=event{
                 if let Some(webview)=window.get_webview_window(window.label()){

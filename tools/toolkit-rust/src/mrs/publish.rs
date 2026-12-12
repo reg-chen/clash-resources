@@ -174,7 +174,7 @@ pub fn cleanup_legacy(root:&Path)->Result<()>{
     remove_file(&lock)
 }
 
-fn publish_with(stage:&Path,root:&Path,paths:&[String],work:&Path,mut apply:impl FnMut(&Path,&Path,&Path)->Result<()>)->Result<usize>{
+fn publish_with(stage:&Path,root:&Path,paths:&[String],work:&Path,mut apply:impl FnMut(&Path,&Path,&Path)->Result<()>)->Result<Vec<(String,bool)>>{
     let mut changed=Vec::new();
     let mut seen=HashSet::new();
     for relative in paths{
@@ -214,12 +214,12 @@ fn publish_with(stage:&Path,root:&Path,paths:&[String],work:&Path,mut apply:impl
         fs::remove_dir_all(&folder)?;
         return Err(error);
     }
-    let count=tx.entries.len();
-    // Committed marker prevents rollback if a crash occurs during cleanup.
-    Ok(count)
+    // Only committed entries are exposed; backups remain available until
+    // workspace cleanup, allowing summaries to compare the actual old bytes.
+    Ok(tx.entries.into_iter().map(|e|(e.relative,e.existed)).collect())
 }
 
-pub fn publish(stage:&Path,root:&Path,paths:&[String],work:&Path)->Result<usize>{
+pub fn publish(stage:&Path,root:&Path,paths:&[String],work:&Path)->Result<Vec<(String,bool)>>{
     ensure!(paths.iter().all(|p|OUTPUTS.contains(&p.as_str())||["local-mrs.yaml","mrs-overlap.md","mrs-skipped.md",".local-mrs"].contains(&p.as_str())),"Private MRS metadata must not be published to output directory");
     publish_with(stage,root,paths,work,replace)
 }
