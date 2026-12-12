@@ -27,10 +27,6 @@ payload:
 
   # Remote access
   - PROCESS-NAME,DeskIn.exe
-  - PROCESS-NAME,AnyDesk.exe
-  - PROCESS-NAME,TeamViewer.exe
-  - PROCESS-NAME,RustDesk.exe
-  - PROCESS-NAME,parsecd.exe
 
   # Game launchers / clients
   - PROCESS-NAME,EpicGamesLauncher.exe
@@ -81,10 +77,6 @@ payload:
 
   # Remote access
   - PROCESS-NAME,com.zuler.deskin
-  - PROCESS-NAME,com.anydesk.anydeskandroid
-  - PROCESS-NAME,com.teamviewer.teamviewer.market.mobile
-  - PROCESS-NAME,com.carriez.flutter_hbb
-  - PROCESS-NAME,tv.parsec.client
 
   # ==========================================================
   # 🟩 Android — Taiwan banking / financial apps
