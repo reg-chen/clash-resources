@@ -1,6 +1,6 @@
 {
   "ads-antiad": "e3c4a2adf8e257e2bcc8df5b4c8c41ffc0d527053d787ff1691dd676c014650b",
-  "ads-loyalsoldier": "a430e74655edbd9c1dda192a5cf4ec625b6afe6df0f1b8ebe3525f0c857b06e7",
+  "ads-loyalsoldier": "4dffee2a5bb0e48d2cc94cbb82d14d1391205fd38f8cbd9474f920d6bd61b9f6",
   "ads-popup": "0f32119e6509c4dafd185eb0f33fdf4805788d3c343d9741b13646bd35af2b27",
   "privacy-cname-adguard": "4f974b2ba5f87edbe4f6293dea9d8ddeba7ea06646f6d39e8ff2945875aeed01",
   "privacy-native-amazon": "e0d96aa3c9ca046b5989ee58e5f7b584de31538f73ee734159e852ec58c15fc6",
@@ -20,7 +20,7 @@
   "security-ip-feodo": "7c72fe807208617db78267d93ec45b2ef020c7cbcd2127b271d57a659f300bd8",
   "security-ip-hagezi": "a22173b35c1309cc10eb7cd088039a31370d82cccb80bd67e7bad12e2ae67ef2",
   "security-ip-phishing": "e04cf6bf2f80cdf24c4e4fac2d08d4201e5a7ab52c4b7496364f0bc988f82e93",
-  "security-metamask": "8276f1bf31c1194f81cb4ddfc7e311251395baefd1464347c5f5d660810ddd75",
+  "security-metamask": "30f31dab5f3bd8014d9433e2b8c83718938b32927527f09ae66be10c8a599bbf",
   "security-phishing": "3e9ed4421128e8e39a69e809ac48e3bbf6451b0b908c22248ff8b1f7cb7bfc25",
   "security-threat": "a0a0c52ac1e24d03eaa7ef72aa5951d7913d7f1dbeac8e590a2556ebff99e157"
 }

@@ -21,11 +21,11 @@
       "output_paths": [
         "rules/ads/mrs/combined.mrs"
       ],
-      "pinned_source_url": "https://raw.githubusercontent.com/Loyalsoldier/clash-rules/217ecb225239925e6e731c638841bb1dcabac8cd/reject.txt",
-      "source_commit_sha": "217ecb225239925e6e731c638841bb1dcabac8cd",
-      "source_commit_url": "https://github.com/Loyalsoldier/clash-rules/commit/217ecb225239925e6e731c638841bb1dcabac8cd",
-      "source_sha256": "a430e74655edbd9c1dda192a5cf4ec625b6afe6df0f1b8ebe3525f0c857b06e7",
-      "source_size_bytes": 6169526,
+      "pinned_source_url": "https://raw.githubusercontent.com/Loyalsoldier/clash-rules/1feb568f137194b1ed4924f00500e5b5025b48f1/reject.txt",
+      "source_commit_sha": "1feb568f137194b1ed4924f00500e5b5025b48f1",
+      "source_commit_url": "https://github.com/Loyalsoldier/clash-rules/commit/1feb568f137194b1ed4924f00500e5b5025b48f1",
+      "source_sha256": "4dffee2a5bb0e48d2cc94cbb82d14d1391205fd38f8cbd9474f920d6bd61b9f6",
+      "source_size_bytes": 6179503,
       "source_snapshot_path": "sources/mrs/ads-loyalsoldier.yaml",
       "source_url": "https://raw.githubusercontent.com/Loyalsoldier/clash-rules/release/reject.txt"
     },
@@ -303,11 +303,11 @@
         "rules/security/mrs/combined-ip.mrs",
         "rules/security/mrs/combined.mrs"
       ],
-      "pinned_source_url": "https://raw.githubusercontent.com/MetaMask/eth-phishing-detect/2b157e174806623046c642449775ede41ca473d8/src/config.json",
-      "source_commit_sha": "2b157e174806623046c642449775ede41ca473d8",
-      "source_commit_url": "https://github.com/MetaMask/eth-phishing-detect/commit/2b157e174806623046c642449775ede41ca473d8",
-      "source_sha256": "8276f1bf31c1194f81cb4ddfc7e311251395baefd1464347c5f5d660810ddd75",
-      "source_size_bytes": 3828080,
+      "pinned_source_url": "https://raw.githubusercontent.com/MetaMask/eth-phishing-detect/6c459e68f55b09ca7b81cd1386ca1344d0e61f08/src/config.json",
+      "source_commit_sha": "6c459e68f55b09ca7b81cd1386ca1344d0e61f08",
+      "source_commit_url": "https://github.com/MetaMask/eth-phishing-detect/commit/6c459e68f55b09ca7b81cd1386ca1344d0e61f08",
+      "source_sha256": "30f31dab5f3bd8014d9433e2b8c83718938b32927527f09ae66be10c8a599bbf",
+      "source_size_bytes": 3828449,
       "source_snapshot_path": "sources/mrs/security-metamask.json",
       "source_url": "https://raw.githubusercontent.com/MetaMask/eth-phishing-detect/main/src/config.json"
     },
@@ -360,8 +360,8 @@
     },
     {
       "path": "rules/ads/mrs/combined.mrs",
-      "sha256": "f6605542d9e0addd1c20b69121c56db88263dcd321cfaf57ec57e0fff76022b5",
-      "size_bytes": 2375107
+      "sha256": "20d5c1eaf82583edff281d5367cd96d1a7c1f674fa55b7214ef286a64a1922c3",
+      "size_bytes": 2376326
     },
     {
       "path": "rules/privacy/mrs/combined.mrs",
@@ -375,8 +375,8 @@
     },
     {
       "path": "rules/security/mrs/combined.mrs",
-      "sha256": "4c6e6d1668535a33dfe74e61b559ab4d5b45143a49c703f1e51386b6aff8ed17",
-      "size_bytes": 9852027
+      "sha256": "d6ee4d30a8f8d2561278f384b7074a04445b439c14514530856641c3c7cd43cc",
+      "size_bytes": 9852016
     }
   ],
   "schema": 2
