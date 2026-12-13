@@ -195,6 +195,7 @@ payload:
   # =====================================================================
   - DOMAIN,pay.google.com
   - DOMAIN,payments.google.com
+  - DOMAIN,androidpay-users-pa.googleapis.com
 
   # =====================================================================
   # 台灣電子支付 / 行動支付
