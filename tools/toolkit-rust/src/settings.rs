@@ -16,7 +16,16 @@ pub fn profile_path() -> Result<PathBuf> {
 
 pub fn load_profile(path: &Path) -> Result<Map<String, Value>> {
     match fs::read(path) {
-        Ok(bytes) => Ok(serde_json::from_slice(&bytes).context("Invalid local-mrs.json")?),
+        Ok(bytes) => {
+            let mut profile:Map<String,Value>=serde_json::from_slice(&bytes).context("Invalid local-mrs.json")?;
+            if let Some(value)=profile.get("sources"){
+                if let Some(defs)=crate::source_auth::migrate(value)?{
+                    profile.insert("sources".into(),serde_json::json!(defs));
+                    write_json(path,&profile)?;
+                }
+            }
+            Ok(profile)
+        },
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(default_profile()?),
         Err(e) => Err(e.into()),
     }

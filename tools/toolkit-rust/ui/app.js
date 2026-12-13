@@ -132,7 +132,7 @@ $("theme-toggle").onclick=()=>work(async()=>{
 });
 function setBusy(value){
   busy=value;
-  document.querySelectorAll("main button,#clear-log,nav button,main input,main select,main textarea,header button:not(#log-toggle),dialog#schedule-dialog button,dialog#schedule-dialog input,dialog#schedule-dialog select,dialog#controller-dialog button,dialog#controller-dialog input,dialog#source-dialog button,dialog#source-dialog input,dialog#source-dialog select,dialog#settings-dialog button,dialog#settings-dialog input").forEach(el=>el.disabled=value);
+  document.querySelectorAll("main button,#clear-log,nav button,main input,main select,main textarea,header button:not(#log-toggle),dialog#schedule-dialog button,dialog#schedule-dialog input,dialog#schedule-dialog select,dialog#controller-dialog button,dialog#controller-dialog input,dialog#source-dialog button,dialog#source-dialog input,dialog#source-dialog select,dialog#settings-dialog button,dialog#settings-dialog input").forEach(el=>el.disabled=value||el.dataset.sourceMissing==="true");
   $("app-status").textContent=value?"執行中":"就緒";if(!value&&state){refreshProvider();if(typeof refreshSystemControls==="function")refreshSystemControls()}
 }
 async function work(fn){
@@ -231,7 +231,7 @@ document.querySelectorAll("[data-tab]").forEach(b=>b.onclick=()=>{
   if(b.dataset.tab==="uwp"){work(()=>openUwpPreview(null,"compare"));return;}
   selectPage(b.dataset.tab);
 });
-$("select-all").onclick=()=>$("sources").querySelectorAll("input[type=checkbox]").forEach(x=>x.checked=true);
+$("select-all").onclick=()=>$("sources").querySelectorAll("input[type=checkbox]:not(:disabled)").forEach(x=>x.checked=true);
 $("clear-all").onclick=()=>$("sources").querySelectorAll("input[type=checkbox]").forEach(x=>x.checked=false);
 $("clear-log").onclick=()=>$("log").replaceChildren();
 $("mrs-save").onclick=()=>work(async()=>{

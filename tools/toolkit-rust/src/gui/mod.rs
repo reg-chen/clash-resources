@@ -47,7 +47,7 @@ async fn initial_state()->Reply<Value>{
             let fields:Map<String,Value>=["udp_zip","tcp_zip","out_dir","openvpn","wireguard","single_file","exclude_streaming","remember_credentials"].into_iter().filter_map(|key|old.and_then(|v|v.get(key)).map(|v|(key.to_owned(),v.clone()))).collect();
             (name.to_owned(),Value::Object(fields))
         }).collect();
-        // Send only the fields the GUI needs. DPAPI ciphertext and unknown keys remain native.
+        // Source entries carry only opaque DPAPI ciphertext, never decrypted credentials; provider credentials remain native.
         Ok(json!({
             "mrs":{"directory":profile.get("directory"),"mihomo":profile.get("mihomo"),"sources":profile.get("sources"),"hours":profile.get("hours")},
             "catalog":catalog,
@@ -164,10 +164,10 @@ async fn save_controller(form:ControllerForm)->Reply<()>{
     }).await
 }
 #[tauri::command]
-async fn export_settings(path:PathBuf,include_accounts:bool,include_controller:bool,password:Option<String>)->Reply<()>{
+async fn export_settings(path:PathBuf,include_accounts:bool,include_controller:bool,include_source_credentials:bool,password:Option<String>)->Reply<()>{
     blocking(move||{
         let password=password.map(zeroize::Zeroizing::new);
-        vpn_network_toolkit_core::settings_backup::export_settings(&path,include_accounts,include_controller,password.as_ref().map(|p|p.as_str()))
+        vpn_network_toolkit_core::settings_backup::export_settings(&path,include_accounts,include_controller,include_source_credentials,password.as_ref().map(|p|p.as_str()))
     }).await
 }
 #[tauri::command]
@@ -182,6 +182,13 @@ async fn import_settings(path:PathBuf,password:String)->Reply<bool>{
     }).await
 }
 #[tauri::command]
+async fn protect_source(entry:Map<String,Value>,mode:String,key:String,value:String)->Reply<Map<String,Value>>{
+    blocking(move||{
+        let key=zeroize::Zeroizing::new(key);let value=zeroize::Zeroizing::new(value);
+        vpn_network_toolkit_core::source_auth::edit(entry,&mode,&key,&value)
+    }).await
+}
+#[tauri::command]
 async fn export_sources(path:PathBuf,sources:Vec<Map<String,Value>>)->Reply<()>{
     blocking(move||vpn_network_toolkit_core::settings_backup::export_sources(&path,&json!(sources))).await
 }
@@ -191,6 +198,7 @@ async fn import_sources(path:PathBuf)->Reply<Vec<Map<String,Value>>>{
         let sources=vpn_network_toolkit_core::settings_backup::import_sources(&path)?;
         let profile_path=settings::profile_path()?;
         let mut profile=settings::load_profile(&profile_path)?;
+        let sources=vpn_network_toolkit_core::source_auth::restore(&json!(sources),profile.get("sources"),None)?;
         profile.insert("sources".into(),json!(sources));
         settings::write_json(&profile_path,&profile)?;
         Ok(sources)
@@ -206,7 +214,7 @@ pub fn run()->Result<()>{
             if let Some(window)=app.get_webview_window("main"){appearance::prepare_window(window);}
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![initial_state,mrs_summary_history,mrs_takeover,save_mrs,build_mrs,schedule_install,schedule_remove,schedule_status,provider::generate_provider,provider::save_provider,provider::load_accounts,provider::forget_account,export_settings,settings_encrypted,import_settings,export_sources,import_sources,pick_path,controller_settings,save_controller,system::doh_preview,system::doh_generate,system::doh_trust,system::uwp_backup,system::uwp_cache_status,system::uwp_refresh,system::uwp_preview,system::uwp_restore,system::uwp_compare,system::uwp_remove_cache,system::uwp_remove_current,appearance::log_layout,appearance::apply_theme,appearance::save_theme,appearance::reveal_window,license_notices])
+        .invoke_handler(tauri::generate_handler![initial_state,mrs_summary_history,mrs_takeover,save_mrs,build_mrs,schedule_install,schedule_remove,schedule_status,provider::generate_provider,provider::save_provider,provider::load_accounts,provider::forget_account,export_settings,settings_encrypted,import_settings,protect_source,export_sources,import_sources,pick_path,controller_settings,save_controller,system::doh_preview,system::doh_generate,system::doh_trust,system::uwp_backup,system::uwp_cache_status,system::uwp_refresh,system::uwp_preview,system::uwp_restore,system::uwp_compare,system::uwp_remove_cache,system::uwp_remove_current,appearance::log_layout,appearance::apply_theme,appearance::save_theme,appearance::reveal_window,license_notices])
         .on_window_event(|window,event|{
             if let tauri::WindowEvent::ThemeChanged(theme)=event{
                 if let Some(webview)=window.get_webview_window(window.label()){

@@ -77,7 +77,7 @@ fn portable_profile(profile:&Map<String,Value>)->Result<Map<String,Value>>{
     p.insert("notify_warp_controller".into(),json!(settings::notify_warp(profile)));
     let hours=profile.get("hours").and_then(Value::as_u64).filter(|n|(1..=744).contains(n)).context("Invalid MRS hours")?;
     p.insert("hours".into(),json!(hours));
-    p.insert("sources".into(),json!(source::profile_definitions(profile.get("sources").context("Missing sources")?)?));
+    p.insert("sources".into(),json!(crate::source_auth::portable(profile.get("sources").context("Missing sources")?)?));
     let url=controller::normalize_url(p.get("controller_url").and_then(Value::as_str).unwrap_or(controller::DEFAULT_URL))?;
     p.insert("controller_url".into(),json!(url));
     Ok(p)
@@ -112,9 +112,10 @@ fn portable_settings(config:&Map<String,Value>)->Result<Map<String,Value>>{
     }
     Ok(result)
 }
-pub fn export_settings(path:&Path,include_accounts:bool,include_controller:bool,password:Option<&str>)->Result<()>{
+pub fn export_settings(path:&Path,include_accounts:bool,include_controller:bool,include_source_credentials:bool,password:Option<&str>)->Result<()>{
     let profile=settings::load_profile(&settings::profile_path()?)?;
     let config=settings::load_settings()?;
+    ensure!(!include_source_credentials || password.is_some(),"Source credentials require encrypted backup");
     let mut payload=json!({"kind":KIND,"schema_version":1,"profile":portable_profile(&profile)?,"settings":portable_settings(&config)?});
     if let Some(snapshot)=crate::windows::uwp::cached_from(&config)? {
         payload["uwp_backup"]=snapshot;
@@ -135,18 +136,29 @@ pub fn export_settings(path:&Path,include_accounts:bool,include_controller:bool,
         let secret=credentials::unprotect_secret(profile.get("controller_secret_dpapi").and_then(Value::as_str).unwrap_or(""))?;
         payload["controller_secret"]=json!(secret.as_str());
     }
+    if include_source_credentials{
+        payload["source_credentials"]=crate::source_auth::export_credentials(profile.get("sources").context("Missing sources")?)?;
+    }
     match password {Some(p)=>write(path,&seal(&payload,p)?),None=>write(path,&payload)}
 }
 pub fn encrypted(path:&Path)->Result<bool>{let v=read(path)?;check(&v,KIND)?;Ok(v.get("encryption").is_some())}
 /// Return whether this backup actually supplied a UWP snapshot, not whether a prior cache exists.
 pub fn import_settings(path:&Path,password:&str)->Result<bool>{
-    let payload=open(read(path)?,password)?;
+    let envelope=read(path)?;
+    let was_encrypted=envelope.get("encryption").is_some();
+    let payload=open(envelope,password)?;
+    ensure!(was_encrypted || payload.get("source_credentials").is_none(),"Source credentials require encrypted backup");
     ensure!(payload.get("encryption").is_none(),"Nested encrypted backup");
-    let mut p=portable_profile(payload["profile"].as_object().context("Missing MRS profile")?)?;
+    let raw_profile=payload["profile"].as_object().context("Missing MRS profile")?;
+    let mut safe_profile=raw_profile.clone();
+    let source_rows=raw_profile.get("sources").context("Missing sources")?;
+    safe_profile.insert("sources".into(),json!(source::default_definitions()?));
+    let mut p=portable_profile(&safe_profile)?;
     let mut config=portable_settings(payload["settings"].as_object().context("Missing settings")?)?;
     let profile_path=settings::profile_path()?;
     let config_path=settings::settings_path()?;
     let old_profile=settings::load_profile(&profile_path)?;
+    p.insert("sources".into(),json!(crate::source_auth::restore(source_rows,old_profile.get("sources"),payload.get("source_credentials"))?));
     let old_config=settings::load_settings()?;
     if !config.contains_key("theme"){config.insert("theme".into(),json!(settings::theme(&old_config)));}
     let imported_uwp=merge_uwp_snapshot(&mut config,&old_config,payload.get("uwp_backup"))?;
@@ -193,7 +205,7 @@ fn merge_uwp_snapshot(config:&mut Map<String,Value>,old:&Map<String,Value>,snaps
     Ok(false)
 }
 pub fn export_sources(path:&Path,sources:&Value)->Result<()>{
-    write(path,&json!({"kind":SOURCES,"schema_version":1,"sources":source::profile_definitions(sources)?}))
+    write(path,&json!({"kind":SOURCES,"schema_version":1,"sources":crate::source_auth::portable(sources)?}))
 }
 pub fn import_sources(path:&Path)->Result<Vec<Map<String,Value>>>{
     let value=read(path)?;

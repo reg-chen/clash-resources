@@ -221,7 +221,7 @@ pub fn build_public(root:&Path,compiler:&Path,offline:bool,sink:&mut impl Sink)-
         }
         inputs.push(input);
     }
-    let mut prepared=build::Prepared{stage,inputs};
+    let mut prepared=build::Prepared{stage,inputs,pending_cache:Vec::new()};
     let sources:Vec<_>=registry.iter().map(|e|e.source.clone()).collect();
     let mut custom=BTreeMap::new();
     for category in CATEGORIES{

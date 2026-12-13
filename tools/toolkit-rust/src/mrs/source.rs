@@ -1,6 +1,6 @@
 //! Exact registered source policy; private local builds never pin GitHub branches.
 use anyhow::{bail, ensure, Context, Result};
-use reqwest::{blocking::Client, header::{CACHE_CONTROL, RETRY_AFTER}, StatusCode};
+use reqwest::{blocking::{Client, RequestBuilder}, header::{CACHE_CONTROL, RETRY_AFTER}, StatusCode};
 use serde_json::{Map, Value};
 use std::{collections::HashSet, fs, io::{Read, Write}, path::Path, time::{Duration, SystemTime}};
 use crate::logging::Sink;
@@ -10,6 +10,7 @@ pub const FEODO: &str = "https://feodotracker.abuse.ch/downloads/ipblocklist_rec
 pub const SPAMHAUS: &str = "https://www.spamhaus.org/drop/drop_v4.json";
 pub const SPAMHAUS_V6: &str = "https://www.spamhaus.org/drop/drop_v6.json";
 pub const FROGEYE: &str = "https://hostfiles.frogeye.fr/firstparty-trackers.txt";
+#[cfg(test)]
 const DAY: Duration = Duration::from_secs(86400);
 const LIMIT: u64 = 256 * 1024 * 1024;
 
@@ -25,6 +26,20 @@ impl Source {
     pub fn behavior(&self) -> &str { self.string("behavior") }
     pub fn live(&self) -> bool { self.string("source_type") == "live" }
     pub fn local_only(&self) -> bool { self.string("distribution") == "local" }
+    pub fn custom(&self) -> bool { self.string("source_type") == "custom" }
+    pub fn auth_mode(&self) -> &str { self.string("auth_mode") }
+    pub fn cache_hours(&self) -> u64 {
+        self.entry.get("cache_hours").and_then(Value::as_u64).unwrap_or(if self.spamhaus_ipv6().is_some() {24} else {0})
+    }
+    pub fn metadata_url(&self) -> String {
+        if self.custom() { format!("local-source:{}", self.name()) } else { self.url().into() }
+    }
+    pub fn metadata_entry(&self) -> Map<String,Value> {
+        let mut entry=self.entry.clone();
+        entry.remove("auth_dpapi"); entry.remove("auth_mode"); entry.remove("cache_hours");
+        entry.insert("source".into(),Value::String(self.metadata_url()));
+        entry
+    }
     pub fn spamhaus_ipv6(&self)->Option<bool>{match self.url(){SPAMHAUS=>Some(false),SPAMHAUS_V6=>Some(true),_=>None}}
     pub fn category(&self) -> &str { self.name().split('-').next().unwrap_or("") }
 
@@ -36,6 +51,14 @@ impl Source {
         ensure!(matches!(dist, Some("public" | "local")), "Unknown source distribution");
         ensure!(!public || !self.local_only(), "Local-only source cannot be published: {name}");
         ensure!(!self.entry.contains_key("target"), "Local build does not publish standalone sources");
+        if let Some(hours)=self.entry.get("cache_hours") {
+            ensure!(!public && hours.as_u64().is_some_and(|n|n<=8760), "Invalid local cache hours");
+        }
+        if self.entry.contains_key("auth_mode") || self.entry.contains_key("auth_dpapi") {
+            ensure!(!public && self.custom() && self.local_only() && self.spamhaus_ipv6().is_none(), "Authentication requires a private custom source");
+            ensure!(matches!(self.auth_mode(),"basic"|"bearer"|"header"|"query"|"url"), "Unknown source authentication mode");
+            ensure!(self.entry.get("auth_dpapi").map_or(true,|v|v.as_str().is_some_and(|s|!s.is_empty() && s.len()<=65536)), "Invalid protected source credential");
+        }
         if self.string("source_type") == "custom" {
             ensure!(!public, "Custom local source cannot be published");
             ensure!(name.len() <= 100 && !super::merge::CATEGORIES.iter().any(|c| name == format!("{c}-custom")), "Reserved or oversized source name");
@@ -43,6 +66,8 @@ impl Source {
             ensure!(url.scheme() == "https" && url.host_str().is_some() && url.username().is_empty()
                 && url.password().is_none() && url.fragment().is_none() && self.url().len() <= 4096
                 && !self.url().chars().any(char::is_whitespace), "Source requires HTTPS without embedded credentials or fragment");
+            ensure!(self.auth_mode().is_empty() || url.query().is_none(), "Authenticated endpoint must not contain a plaintext query");
+            ensure!(self.auth_mode()!="url" || url.path()=="/", "Private URL definition must retain only the HTTPS origin");
             ensure!(matches!((self.format(),self.behavior()),
                 ("text" | "yaml" | "mrs", "") | ("text" | "yaml" | "mrs" | "jsonl", "ipcidr") | ("json", "domain-ipcidr")), "Unsupported source format/behavior");
             ensure!(self.behavior().is_empty() || self.category() == "security", "IP and mixed rules belong to security");
@@ -120,12 +145,12 @@ pub fn profile_definitions(value:&Value)->Result<Vec<Map<String,Value>>> {
     let mut definitions=Vec::new();
     for row in rows {
         let mut entry=row.as_object().context("Invalid source definition")?.clone();
-        ensure!(entry.keys().all(|k|matches!(k.as_str(),"name"|"source"|"format"|"behavior"|"source_type"|"distribution"|"enabled")), "Unknown source field");
+        ensure!(entry.keys().all(|k|matches!(k.as_str(),"name"|"source"|"format"|"behavior"|"source_type"|"distribution"|"enabled"|"cache_hours"|"auth_mode"|"auth_dpapi")), "Unknown source field");
         ensure!(entry.get("enabled").and_then(Value::as_bool).is_some(), "Missing source enabled flag");
         for key in ["name","source","format"] {
             ensure!(entry.get(key).and_then(Value::as_str).is_some(), "Missing source field: {key}");
         }
-        for key in ["behavior","source_type","distribution"] {
+        for key in ["behavior","source_type","distribution","auth_mode","auth_dpapi"] {
             ensure!(entry.get(key).map_or(true,Value::is_string), "Invalid source field: {key}");
         }
         let enabled=entry.remove("enabled").unwrap();
@@ -147,6 +172,7 @@ pub fn select_profile(value:&Value)->Result<Vec<Source>> {
     Ok(selected)
 }
 fn validate_selection(selected:&[Source])->Result<()> {
+    for s in selected { ensure!(s.auth_mode().is_empty() || s.entry.contains_key("auth_dpapi"), "Missing authentication for {}",s.name()); }
     for category in super::merge::CATEGORIES {
         ensure!(selected.iter().any(|s| s.category() == category && s.behavior() != "ipcidr"), "至少選擇一個 {category} 網域來源。");
     }
@@ -165,11 +191,24 @@ pub trait Fetcher {
     fn fetch(&self, source: &Source, attempts: u32, sink: &mut dyn Sink) -> Result<Vec<u8>>;
 }
 
-pub struct HttpFetcher(Client);
+pub type AuthRequest = fn(&Source,&Client)->Result<RequestBuilder>;
+pub struct HttpFetcher { public:Client, private:Option<(Client,AuthRequest)> }
 impl HttpFetcher {
-    pub fn new() -> Result<Self> {
-        Ok(Self(Client::builder().https_only(true).timeout(Duration::from_secs(90))
-            .user_agent("clash-resources-mrs-builder/1.0").build()?))
+    fn client()->reqwest::blocking::ClientBuilder {
+        Client::builder().https_only(true).timeout(Duration::from_secs(90))
+            .user_agent("clash-resources-mrs-builder/1.0")
+    }
+    pub fn new()->Result<Self>{Ok(Self{public:Self::client().build()?,private:None})}
+    pub fn with_auth(auth:AuthRequest)->Result<Self>{
+        Ok(Self{public:Self::client().build()?,private:Some((Self::client().redirect(reqwest::redirect::Policy::none()).build()?,auth))})
+    }
+    fn request(&self,source:&Source)->Result<RequestBuilder>{
+        if source.auth_mode().is_empty(){
+            ensure!(!source.custom() || reqwest::Url::parse(source.url()).ok().is_some_and(|u|u.query().is_none()),"Private source URL must be protected: {}",source.name());
+            return Ok(self.public.get(source.url()));
+        }
+        let (client,auth)=self.private.as_ref().context("Authentication is only available in the local toolkit")?;
+        auth(source,client)
     }
 }
 impl Fetcher for HttpFetcher {
@@ -177,7 +216,7 @@ impl Fetcher for HttpFetcher {
         source.validate(false)?;
         ensure!(attempts > 0, "No download attempts");
         for attempt in 1..=attempts {
-            let response = self.0.get(source.url()).header(CACHE_CONTROL, "no-cache").send();
+            let response = self.request(source)?.header(CACHE_CONTROL, "no-cache").send();
             let retry = match response {
                 Ok(response) => {
                     let status = response.status();
@@ -236,15 +275,23 @@ pub fn fetch_source(source: &Source, cache: &Path, fetcher: &impl Fetcher, sink:
 fn spamhaus(source: &Source, cache: &Path, fetcher: &impl Fetcher, sink: &mut dyn Sink, now: SystemTime) -> Result<Vec<u8>> {
     fs::create_dir_all(cache)?;
     let ipv6=source.spamhaus_ipv6().context("Not a Spamhaus DROP source")?;
+    let interval=Duration::from_secs(source.cache_hours()*3600);
     let family=if ipv6{"v6"}else{"v4"};
     let target=cache.join(format!("spamhaus-drop-{family}.jsonl"));
     let attempt=cache.join(format!("spamhaus-drop-{family}.attempt"));
+    if interval.is_zero(){
+        remove_cache_file(&target,sink)?;
+        remove_cache_file(&attempt,sink)?;
+        let raw=fetcher.fetch(source,1,sink)?;
+        ip::parse_spamhaus(&raw,Some(ipv6))?;
+        return Ok(raw);
+    }
     let mut stale = None;
     if target.is_file() {
         match fs::read(&target).ok().and_then(|raw| ip::parse_spamhaus(&raw,Some(ipv6)).ok().map(|_| raw)) {
             Some(raw) => {
                 let a = age(&target, now)?;
-                if a < DAY { return Ok(raw); }
+                if a < interval { sink.emit(&format!("{}: cache hit ({:.1}h)",source.name(),a.as_secs_f64()/3600.0))?; return Ok(raw); }
                 stale = Some((raw,a));
             }
             None => sink.emit("WARNING: Spamhaus cached feed is invalid; not using it.")?,
@@ -256,8 +303,8 @@ fn spamhaus(source: &Source, cache: &Path, fetcher: &impl Fetcher, sink: &mut dy
             Ok(raw)
         } else { bail!("Spamhaus DROP unavailable: {reason}; no valid cached feed"); }
     };
-    if attempt.is_file() && age(&attempt, now)? < DAY {
-        return fallback("download already attempted within 24 hours", stale, sink);
+    if attempt.is_file() && age(&attempt, now)? < interval {
+        return fallback("download already attempted within configured interval", stale, sink);
     }
     atomic_write(&attempt, b"")?;
     match fetcher.fetch(source, 1, sink).and_then(|raw| { ip::parse_spamhaus(&raw,Some(ipv6))?; Ok(raw) }) {
@@ -266,8 +313,99 @@ fn spamhaus(source: &Source, cache: &Path, fetcher: &impl Fetcher, sink: &mut dy
     }
 }
 
+/// Ordinary source caches are accepted only after a verified build. One slot per
+/// source name; a changed URL, format or protected credential invalidates it.
+pub struct CacheWrite { data:std::path::PathBuf, meta:std::path::PathBuf, identity:String }
+impl CacheWrite {
+    pub fn persist(&self,raw:&[u8])->Result<()> {
+        ensure!((10..=LIMIT).contains(&(raw.len() as u64)),"Invalid cached source size");
+        atomic_write(&self.data,raw)?;
+        atomic_write(&self.meta,format!("{}\n{}\n",self.identity,super::provenance::digest(raw)).as_bytes())
+    }
+}
+fn remove_cache_file(path:&Path,sink:&mut dyn Sink)->Result<()>{
+    if let Err(e)=fs::remove_file(path){
+        if e.kind()!=std::io::ErrorKind::NotFound{
+            sink.emit("WARNING: obsolete source cache could not be removed")?;
+        }
+    }
+    Ok(())
+}
+/// Bound the private cache to current configured names, retaining disabled sources.
+pub fn prune_caches(cache:&Path,definitions:&Value,sink:&mut dyn Sink)->Result<()>{
+    let mut keep=HashSet::new();
+    for entry in profile_definitions(definitions)?{
+        let s=Source{entry};
+        if s.cache_hours()>0 && s.spamhaus_ipv6().is_none(){keep.insert(s.name().to_owned());}
+    }
+    let folder=cache.join("source-feeds");
+    let files=match fs::read_dir(folder){
+        Ok(v)=>v,
+        Err(e) if e.kind()==std::io::ErrorKind::NotFound=>return Ok(()),
+        Err(e)=>return Err(e.into()),
+    };
+    for file in files{
+        let file=file?;
+        let name=file.file_name();
+        let Some(name)=name.to_str() else{continue;};
+        let Some((source,ext))=name.rsplit_once('.') else{continue;};
+        if matches!(ext,"data"|"meta"|"attempt") && !keep.contains(source) && file.file_type()?.is_file(){
+            remove_cache_file(&file.path(),sink)?;
+        }
+    }
+    Ok(())
+}
+pub fn fetch_prepared(source:&Source,cache:&Path,fetcher:&impl Fetcher,sink:&mut dyn Sink)->Result<(Vec<u8>,Option<CacheWrite>)>{
+    source.validate(false)?;
+    if source.spamhaus_ipv6().is_some() || source.cache_hours()==0 {
+        return Ok((fetch_source(source,cache,fetcher,sink)?,None));
+    }
+    let directory=cache.join("source-feeds");
+    fs::create_dir_all(&directory)?;
+    let mut identity=source.entry.clone();identity.remove("cache_hours");
+    let identity=super::provenance::digest(&serde_json::to_vec(&identity)?);
+    let data=directory.join(format!("{}.data",source.name()));
+    let meta=directory.join(format!("{}.meta",source.name()));
+    let attempt=directory.join(format!("{}.attempt",source.name()));
+    let now=SystemTime::now();
+    let interval=Duration::from_secs(source.cache_hours()*3600);
+    // Invalidate old bytes immediately if an endpoint/credential changed.
+    if fs::read_to_string(&meta).ok().and_then(|v|v.lines().next().map(str::to_owned)).is_some_and(|v|v!=identity){
+        remove_cache_file(&data,sink)?;remove_cache_file(&meta,sink)?;
+    }
+    let cached=(||->Result<(Vec<u8>,Duration)>{
+        let metadata=fs::read_to_string(&meta)?;
+        let mut lines=metadata.lines();
+        ensure!(lines.next()==Some(identity.as_str()),"Cache identity changed");
+        ensure!(data.metadata()?.len()<=LIMIT,"Cached feed too large");
+        let bytes=fs::read(&data)?;
+        ensure!(bytes.len()>=10 && lines.next()==Some(super::provenance::digest(&bytes).as_str()),"Cache hash mismatch");
+        Ok((bytes,age(&data,now)?))
+    })().ok();
+    if cached.as_ref().is_some_and(|(_,a)|*a<interval){
+        let (raw,a)=cached.unwrap();
+        sink.emit(&format!("{}: cache hit ({:.1}h / {}h)",source.name(),a.as_secs_f64()/3600.0,source.cache_hours()))?;
+        return Ok((raw,None));
+    }
+    let fallback=|cached:Option<(Vec<u8>,Duration)>,sink:&mut dyn Sink|->Result<(Vec<u8>,Option<CacheWrite>)>{
+        if let Some((raw,a))=cached{
+            sink.emit(&format!("WARNING: {}: using stale validated cache ({:.1}h)",source.name(),a.as_secs_f64()/3600.0))?;
+            Ok((raw,None))
+        }else{bail!("{}: no validated cache; download interval or upstream failure",source.name())}
+    };
+    if fs::read_to_string(&attempt).ok().as_deref()==Some(identity.as_str()) && age(&attempt,now)?<interval {
+        return fallback(cached,sink);
+    }
+    atomic_write(&attempt,identity.as_bytes())?;
+    match fetcher.fetch(source,1,sink) {
+        Ok(raw)=>Ok((raw,Some(CacheWrite{data,meta,identity}))),
+        Err(e)=>{sink.emit(&format!("WARNING: {}: {}",source.name(),e))?;fallback(cached,sink)}
+    }
+}
+
 #[cfg(test)]
 mod tests {
+
     use super::*;
     use std::cell::Cell;
     struct Log;
@@ -326,6 +464,30 @@ mod tests {
         }
         assert_eq!(ok.calls.get(),2);
         assert!(v6.local_only() && v6.validate(true).is_err());
+        Ok(())
+    }
+    #[test]
+    fn configurable_cache_and_verified_write()->Result<()>{
+        let dir=tempfile::tempdir()?;
+        let mut s=Source{entry:serde_json::json!({"name":"security-test","source":"https://example.org/feed","format":"text","source_type":"custom","cache_hours":2}).as_object().unwrap().clone()};
+        let mock=Mock{calls:Cell::new(0),fail:false};
+        let (raw,pending)=fetch_prepared(&s,dir.path(),&mock,&mut Log)?;
+        assert!(pending.is_some());
+        assert!(fetch_prepared(&s,dir.path(),&mock,&mut Log).is_err());
+        pending.unwrap().persist(&raw)?;
+        assert!(fetch_prepared(&s,dir.path(),&mock,&mut Log)?.1.is_none());
+        assert_eq!(mock.calls.get(),1);
+        s.entry.insert("source".into(),serde_json::json!("https://example.org/other"));
+        assert!(fetch_prepared(&s,dir.path(),&mock,&mut Log)?.1.is_some());
+        assert_eq!(mock.calls.get(),2);
+        assert!(s.validate(true).is_err());
+        let mut drop=catalog()?.into_iter().find(|s|s.url()==SPAMHAUS).unwrap();
+        assert_eq!(drop.cache_hours(),24);
+        drop.entry.insert("cache_hours".into(),serde_json::json!(0));
+        assert_eq!(drop.cache_hours(),0);
+        fetch_source(&drop,dir.path(),&mock,&mut Log)?;
+        fetch_source(&drop,dir.path(),&mock,&mut Log)?;
+        assert_eq!(mock.calls.get(),4);
         Ok(())
     }
     #[test]

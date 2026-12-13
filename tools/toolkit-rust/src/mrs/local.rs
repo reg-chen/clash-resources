@@ -152,6 +152,7 @@ fn build_local(valid:&Validated,work:&Path,cache:&Path,exe:&Path,builder:&Path,f
     let metadata=provenance::metadata_directory(cache,root);
     if provenance::current_build(root,&metadata,&fingerprint,&prepared.inputs){
         sink.emit("Local MRS: unchanged inputs and verified outputs; skipped merge/compile")?;
+        prepared.save_cache(sink);
         cleanup_old_metadata(root,sink);
         return Ok(());
     }
@@ -164,6 +165,7 @@ fn build_local(valid:&Validated,work:&Path,cache:&Path,exe:&Path,builder:&Path,f
     if !root.join(".local-mrs").is_file(){paths.push(".local-mrs".into());}
     let changed=publish::publish(stage,root,&paths,work)?;
     *changes=summary::changes(&changed,stage,work,converter,sink);
+    prepared.save_cache(sink);
     // A failed private metadata write cannot invalidate already committed MRS.
     // The next run will rebuild if metadata is incomplete or inconsistent.
     if let Err(error)=provenance::save_metadata(&metadata,&mut manifest,&fingerprint){
@@ -203,7 +205,11 @@ pub fn run_with_output(profile:Option<Map<String,Value>>,out_dir:Option<&Path>,o
         record.phase="compiler".into();
         let exe=compiler::resolve(&profile,&work,&mut log)?;
         let builder=std::env::current_exe()?;
-        let fetcher=HttpFetcher::new()?;
+        let cache=base.join("cache");
+        if let Err(e)=source::prune_caches(&cache,profile.get("sources").context("Missing sources")?,&mut log){
+            log.emit(&format!("WARNING: source cache cleanup failed: {e}"))?;
+        }
+        let fetcher=HttpFetcher::with_auth(crate::source_auth::request)?;
         let converter=ExternalConverter{executable:&exe};
         record.phase="build".into();
         build_local(&valid,&work,&base.join("cache"),&exe,&builder,&fetcher,&converter,&mut log,&mut record.changes)?;

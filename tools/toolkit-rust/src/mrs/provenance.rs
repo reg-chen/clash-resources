@@ -57,7 +57,7 @@ impl Input {
         output_paths.sort();
         let result = Self {
             name: source.name().into(), output_paths, format: source.format().into(),
-            source_url: source.url().into(), source_commit_sha: None, pinned_source_url: None,
+            source_url: source.metadata_url(), source_commit_sha: None, pinned_source_url: None,
             source_sha256: digest(raw), source_size_bytes: raw.len() as u64, source_snapshot_path: Some(relative),
             source_commit_url: None, source_type: if source.live() || source.entry.get("source_type").and_then(Value::as_str)==Some("custom") {"live"} else {"branch"}.into(),
         };
@@ -138,7 +138,7 @@ impl Fingerprint {
     pub fn from_inputs(entries:&[Source],inputs:&[Input],custom:&BTreeMap<String,Vec<u8>>,compiler:&Path,builder:&Path)->Result<Self>{
         ensure!(entries.len()==inputs.len(),"Missing source fingerprints");
         for source in entries { ensure!(inputs.iter().any(|i|i.name==source.name()),"Missing source fingerprint"); }
-        Ok(Self{schema:1,entries:entries.iter().map(|s|s.entry.clone()).collect(),
+        Ok(Self{schema:1,entries:entries.iter().map(Source::metadata_entry).collect(),
             sources:inputs.iter().map(|i|(i.name.clone(),i.source_sha256.clone())).collect(),
             custom:custom.iter().map(|(name,raw)|(name.clone(),digest(raw))).collect(),
             compiler:file_digest(compiler)?,builder:file_digest(builder)?})

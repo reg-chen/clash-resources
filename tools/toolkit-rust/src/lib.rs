@@ -1,6 +1,7 @@
 //! Shared native toolkit operations. No GUI runtime dependencies.
 pub mod controller;
 pub mod credentials;
+pub mod source_auth;
 pub mod logging;
 pub mod settings;
 pub mod settings_backup;

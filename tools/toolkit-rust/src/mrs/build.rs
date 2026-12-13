@@ -9,19 +9,32 @@ use super::{domain::{self, Format}, ip, merge::{self, Converter, Groups, CATEGOR
 pub struct Prepared {
     pub stage: tempfile::TempDir,
     pub inputs: Vec<Input>,
+    pub pending_cache: Vec<(source::CacheWrite,String)>,
 }
 
+impl Prepared {
+    pub fn save_cache(&mut self,sink:&mut dyn Sink){
+        for (pending,path) in self.pending_cache.drain(..){
+            if let Err(e)=fs::read(self.stage.path().join(path)).map_err(anyhow::Error::from).and_then(|raw|pending.persist(&raw)){
+                let _=sink.emit(&format!("WARNING: validated source cache not saved: {e}"));
+            }
+        }
+    }
+}
 /// Fetch each source once, persist its exact bytes, then release the buffer.
 pub fn fetch(entries:&[Source],workspace:&Path,cache:&Path,fetcher:&impl Fetcher,sink:&mut dyn Sink)->Result<Prepared>{
     fs::create_dir_all(workspace)?;
     let stage=tempfile::Builder::new().prefix("build-").tempdir_in(workspace)?;
     let mut inputs=Vec::new();
+    let mut pending_cache=Vec::new();
     for entry in entries{
-        let raw=source::fetch_source(entry,cache,fetcher,sink)?;
+        let (raw,pending)=source::fetch_prepared(entry,cache,fetcher,sink)?;
         ensure!(raw.len()>=10,"Empty or suspicious source: {}",entry.name());
-        inputs.push(Input::record(entry,&raw,stage.path())?);
+        let input=Input::record(entry,&raw,stage.path())?;
+        if let Some(p)=pending{pending_cache.push((p,input.snapshot_path()?.into()));}
+        inputs.push(input);
     }
-    Ok(Prepared{stage,inputs})
+    Ok(Prepared{stage,inputs,pending_cache})
 }
 
 pub fn compile(prepared:&mut Prepared,entries:&[Source],custom:&BTreeMap<String,Vec<u8>>,
