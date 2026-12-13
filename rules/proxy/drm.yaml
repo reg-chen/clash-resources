@@ -7,6 +7,10 @@ payload:
   - DOMAIN,accounts.google.com
   - DOMAIN,myaccount.google.com
 
+  # Google Play Services / Android device check-in and authentication
+  - DOMAIN,android.clients.google.com
+  - DOMAIN,android.googleapis.com
+
   # Microsoft / Entra login
   # - DOMAIN-SUFFIX,microsoft.com
   - DOMAIN,login.microsoft.com
