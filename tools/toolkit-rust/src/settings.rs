@@ -53,10 +53,7 @@ pub fn settings_path() -> Result<PathBuf> {
     Ok(roaming_root()?.join("settings.json"))
 }
 pub fn load_settings() -> Result<Map<String, Value>> {
-    let current=settings_path()?;
-    let legacy=roaming_root()?.parent().context("Missing profile parent")?.join("VPN-Mihomo-Generator/settings.json");
-    let path=if current.exists()||!legacy.is_file(){current}else{legacy};
-    match fs::read(path){
+    match fs::read(settings_path()?){
         Ok(raw)=>Ok(serde_json::from_slice(&raw).context("Invalid settings.json")?),
         Err(e) if e.kind()==std::io::ErrorKind::NotFound=>Ok(Map::new()),
         Err(e)=>Err(e.into())

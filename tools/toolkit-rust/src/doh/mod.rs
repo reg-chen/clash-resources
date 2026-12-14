@@ -37,10 +37,7 @@ pub fn party_hosts_override(host:&str)->Result<String>{
     Ok(format!("'{host}': 127.0.0.1"))
 }
 fn ca_directory_in(local:&Path)->PathBuf{
-    let base=local.join("reg-chen");
-    let current=base.join("VPN-Network-Toolkit/doh-ca");
-    let legacy=base.join("VPN-Mihomo-Generator/doh-ca");
-    if current.exists()||!legacy.exists(){current}else{legacy}
+    local.join("reg-chen").join("VPN-Network-Toolkit").join("doh-ca")
 }
 pub fn ca_directory()->Result<PathBuf>{
     let local=std::env::var_os("LOCALAPPDATA").filter(|v|!v.is_empty()).context("找不到 LOCALAPPDATA")?;
@@ -64,19 +61,19 @@ pub fn mihomo_yaml(files:&CertificateFiles)->Result<String>{
 mod tests{
     use super::*;
     #[test]
-    fn host_and_legacy_directory()->Result<()>{
+    fn host_and_current_directory()->Result<()>{
         for value in ["https://dns.test","dns.test:9443","*.test","abc/def","8.8.8.8",""]{assert!(normalize_host(value).is_err(),"{value}");}
         assert_eq!(normalize_host(" MiHoMo.LocalHost. ")?, "mihomo.localhost");
         assert_eq!(doh_url("::1",9443)?,"https://[::1]:9443/dns-query");
         assert_eq!(party_hosts_override("dns.mihomo.test")?,"'dns.mihomo.test': 127.0.0.1");
         assert_eq!(party_hosts_override("mihomo.localhost")?,"");
         let d=tempfile::tempdir()?;
+        let current=d.path().join("reg-chen/VPN-Network-Toolkit/doh-ca");
+        assert_eq!(ca_directory_in(d.path()),current);
         let legacy=d.path().join("reg-chen/VPN-Mihomo-Generator/doh-ca");
         std::fs::create_dir_all(&legacy)?;
-        assert_eq!(ca_directory_in(d.path()),legacy);
-        let current=d.path().join("reg-chen/VPN-Network-Toolkit/doh-ca");
-        std::fs::create_dir_all(&current)?;
         assert_eq!(ca_directory_in(d.path()),current);
+        assert!(!current.exists());
         Ok(())
     }
 }
