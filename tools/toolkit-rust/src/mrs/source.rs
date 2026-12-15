@@ -110,6 +110,9 @@ pub fn catalog() -> Result<Vec<Source>> {
     let mut sources = Vec::new();
     for mut entry in entries {
         entry.remove("target"); // desktop publishes only the four combined providers
+        // Registry-only legal metadata must not enter editable local source definitions.
+        entry.remove("license");
+        entry.remove("license_text");
         let source = Source { entry };
         source.validate(false)?;
         ensure!(seen.insert(source.name().to_owned()), "Duplicate source name");

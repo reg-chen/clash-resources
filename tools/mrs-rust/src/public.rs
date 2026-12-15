@@ -16,7 +16,10 @@ fn entries(root:&Path)->Result<Vec<Entry>>{
     let rows:Vec<Map<String,Value>>=serde_json::from_slice(&fs::read(root.join(CATALOG))?)?;
     let mut seen=BTreeSet::new();
     let mut result=Vec::new();
-    for original in rows{
+    for mut original in rows{
+        // Legal metadata is not a build input or part of the output fingerprint.
+        original.remove("license");
+        original.remove("license_text");
         let mut entry=original.clone();
         let target=entry.remove("target").map(|v|v.as_str().map(str::to_owned).context("Invalid standalone target")).transpose()?;
         let s=Source{entry};

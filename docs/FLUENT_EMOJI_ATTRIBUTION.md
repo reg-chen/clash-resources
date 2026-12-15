@@ -6,8 +6,6 @@ made available as the [Fluent Emoji Flat Iconify collection](https://icon-sets.i
 
 Copyright (c) Microsoft Corporation. License: MIT.
 This collection is synchronized monthly via `tools/sync-fluent-emoji-flat.mjs`.
-Root-level brand SVGs and PNG images are manually maintained and are not
-managed by this workflow.
 
 ## Upstream MIT license
 

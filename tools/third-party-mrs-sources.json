@@ -2,52 +2,70 @@
   {
     "name": "security-threat",
     "source": "https://raw.githubusercontent.com/hagezi/dns-blocklists/main/wildcard/tif-onlydomains.txt",
-    "format": "text"
+    "format": "text",
+    "license": "GPL-3.0",
+    "license_text": "docs/licenses/GPL-3.0.txt"
   },
   {
     "name": "security-phishing",
     "source": "https://raw.githubusercontent.com/Phishing-Database/Phishing.Database/master/phishing-domains-ACTIVE.txt",
-    "format": "text"
+    "format": "text",
+    "license": "MIT",
+    "license_text": "docs/licenses/MIT-Phishing.Database.txt"
   },
   {
     "name": "security-metamask",
     "source": "https://raw.githubusercontent.com/MetaMask/eth-phishing-detect/main/src/config.json",
     "format": "json",
-    "behavior": "domain-ipcidr"
+    "behavior": "domain-ipcidr",
+    "license": "LicenseRef-DBAD-1.2",
+    "license_text": "docs/licenses/DBAD-1.2-MetaMask.txt"
   },
   {
     "name": "security-dyndns",
     "source": "https://raw.githubusercontent.com/hagezi/dns-blocklists/main/wildcard/dyndns-onlydomains.txt",
-    "format": "text"
+    "format": "text",
+    "license": "GPL-3.0",
+    "license_text": "docs/licenses/GPL-3.0.txt"
   },
   {
     "name": "security-hoster",
     "source": "https://raw.githubusercontent.com/hagezi/dns-blocklists/main/wildcard/hoster-onlydomains.txt",
-    "format": "text"
+    "format": "text",
+    "license": "GPL-3.0",
+    "license_text": "docs/licenses/GPL-3.0.txt"
   },
   {
     "name": "security-fake",
     "source": "https://raw.githubusercontent.com/hagezi/dns-blocklists/main/wildcard/fake-onlydomains.txt",
-    "format": "text"
+    "format": "text",
+    "license": "GPL-3.0",
+    "license_text": "docs/licenses/GPL-3.0.txt"
   },
   {
     "name": "security-ip-hagezi",
     "source": "https://raw.githubusercontent.com/hagezi/dns-blocklists/main/ips/tif.txt",
     "format": "text",
-    "behavior": "ipcidr"
+    "behavior": "ipcidr",
+    "license": "GPL-3.0",
+    "license_text": "docs/licenses/GPL-3.0.txt"
   },
   {
     "name": "security-ip-feodo",
     "source": "https://feodotracker.abuse.ch/downloads/ipblocklist_recommended.txt",
     "format": "text",
     "behavior": "ipcidr",
-    "source_type": "live"
+    "source_type": "live",
+    "license": "CC0-1.0",
+    "license_text": "https://creativecommons.org/publicdomain/zero/1.0/legalcode"
   },
   {
     "name": "security-ip-phishing",
     "source": "https://raw.githubusercontent.com/Phishing-Database/Phishing.Database/master/phishing-IPs-ACTIVE.txt",
     "format": "text",
-    "behavior": "ipcidr"
+    "behavior": "ipcidr",
+    "license": "MIT",
+    "license_text": "docs/licenses/MIT-Phishing.Database.txt"
   },
   {
     "name": "security-ip-spamhaus",
@@ -55,7 +73,9 @@
     "format": "jsonl",
     "behavior": "ipcidr",
     "source_type": "live",
-    "distribution": "local"
+    "distribution": "local",
+    "license": "LicenseRef-Spamhaus-DROP",
+    "license_text": "https://www.spamhaus.org/blocklists/drop-fair-use-policy/"
   },
   {
     "name": "security-ip-spamhaus-v6",
@@ -63,89 +83,123 @@
     "format": "jsonl",
     "behavior": "ipcidr",
     "source_type": "live",
-    "distribution": "local"
+    "distribution": "local",
+    "license": "LicenseRef-Spamhaus-DROP",
+    "license_text": "https://www.spamhaus.org/blocklists/drop-fair-use-policy/"
   },
   {
     "name": "privacy-native-amazon",
     "source": "https://raw.githubusercontent.com/hagezi/dns-blocklists/main/wildcard/native.amazon-onlydomains.txt",
-    "format": "text"
+    "format": "text",
+    "license": "GPL-3.0",
+    "license_text": "docs/licenses/GPL-3.0.txt"
   },
   {
     "name": "privacy-native-apple",
     "source": "https://raw.githubusercontent.com/hagezi/dns-blocklists/main/wildcard/native.apple-onlydomains.txt",
-    "format": "text"
+    "format": "text",
+    "license": "GPL-3.0",
+    "license_text": "docs/licenses/GPL-3.0.txt"
   },
   {
     "name": "privacy-native-huawei",
     "source": "https://raw.githubusercontent.com/hagezi/dns-blocklists/main/wildcard/native.huawei-onlydomains.txt",
-    "format": "text"
+    "format": "text",
+    "license": "GPL-3.0",
+    "license_text": "docs/licenses/GPL-3.0.txt"
   },
   {
     "name": "privacy-native-winoffice",
     "source": "https://raw.githubusercontent.com/hagezi/dns-blocklists/main/wildcard/native.winoffice-onlydomains.txt",
-    "format": "text"
+    "format": "text",
+    "license": "GPL-3.0",
+    "license_text": "docs/licenses/GPL-3.0.txt"
   },
   {
     "name": "privacy-native-samsung",
     "source": "https://raw.githubusercontent.com/hagezi/dns-blocklists/main/wildcard/native.samsung-onlydomains.txt",
-    "format": "text"
+    "format": "text",
+    "license": "GPL-3.0",
+    "license_text": "docs/licenses/GPL-3.0.txt"
   },
   {
     "name": "privacy-native-tiktok",
     "source": "https://raw.githubusercontent.com/hagezi/dns-blocklists/main/wildcard/native.tiktok.extended-onlydomains.txt",
-    "format": "text"
+    "format": "text",
+    "license": "GPL-3.0",
+    "license_text": "docs/licenses/GPL-3.0.txt"
   },
   {
     "name": "privacy-native-lgwebos",
     "source": "https://raw.githubusercontent.com/hagezi/dns-blocklists/main/wildcard/native.lgwebos-onlydomains.txt",
-    "format": "text"
+    "format": "text",
+    "license": "GPL-3.0",
+    "license_text": "docs/licenses/GPL-3.0.txt"
   },
   {
     "name": "privacy-native-roku",
     "source": "https://raw.githubusercontent.com/hagezi/dns-blocklists/main/wildcard/native.roku-onlydomains.txt",
-    "format": "text"
+    "format": "text",
+    "license": "GPL-3.0",
+    "license_text": "docs/licenses/GPL-3.0.txt"
   },
   {
     "name": "privacy-native-vivo",
     "source": "https://raw.githubusercontent.com/hagezi/dns-blocklists/main/wildcard/native.vivo-onlydomains.txt",
-    "format": "text"
+    "format": "text",
+    "license": "GPL-3.0",
+    "license_text": "docs/licenses/GPL-3.0.txt"
   },
   {
     "name": "privacy-native-oppo-realme",
     "source": "https://raw.githubusercontent.com/hagezi/dns-blocklists/main/wildcard/native.oppo-realme-onlydomains.txt",
-    "format": "text"
+    "format": "text",
+    "license": "GPL-3.0",
+    "license_text": "docs/licenses/GPL-3.0.txt"
   },
   {
     "name": "privacy-native-xiaomi",
     "source": "https://raw.githubusercontent.com/hagezi/dns-blocklists/main/wildcard/native.xiaomi-onlydomains.txt",
-    "format": "text"
+    "format": "text",
+    "license": "GPL-3.0",
+    "license_text": "docs/licenses/GPL-3.0.txt"
   },
   {
     "name": "privacy-cname-adguard",
     "source": "https://raw.githubusercontent.com/AdguardTeam/cname-trackers/master/data/combined_disguised_trackers_justdomains.txt",
-    "format": "text"
+    "format": "text",
+    "license": "MIT",
+    "license_text": "docs/licenses/MIT-AdGuard-CNAME.txt"
   },
   {
     "name": "privacy-cname-frogeye",
     "source": "https://hostfiles.frogeye.fr/firstparty-trackers.txt",
     "format": "text",
     "source_type": "live",
-    "distribution": "local"
+    "distribution": "local",
+    "license": "NOASSERTION",
+    "license_text": null
   },
   {
     "name": "ads-popup",
     "source": "https://raw.githubusercontent.com/hagezi/dns-blocklists/main/wildcard/popupads-onlydomains.txt",
-    "format": "text"
+    "format": "text",
+    "license": "GPL-3.0",
+    "license_text": "docs/licenses/GPL-3.0.txt"
   },
   {
     "name": "ads-loyalsoldier",
     "source": "https://raw.githubusercontent.com/Loyalsoldier/clash-rules/release/reject.txt",
-    "format": "yaml"
+    "format": "yaml",
+    "license": "GPL-3.0",
+    "license_text": "docs/licenses/GPL-3.0.txt"
   },
   {
     "name": "ads-antiad",
     "source": "https://raw.githubusercontent.com/privacy-protection-tools/anti-AD/master/anti-ad-clash.yaml",
     "target": "rules/ads/mrs/antiad.mrs",
-    "format": "yaml"
+    "format": "yaml",
+    "license": "MIT",
+    "license_text": "docs/licenses/MIT-anti-AD.txt"
   }
 ]

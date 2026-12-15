@@ -25,11 +25,11 @@
 
 2.2 GPL-3.0 涵蓋之資料及其適用衍生作品依 GPL-3.0 散布；MIT、DBAD v1.2 等來源保留原授權及著作權告知。不得僅因資料合併而將其他來源擅自重新授權，亦不得以本聲明限制 GPL-3.0 所保障之權利。
 
-2.3 MetaMask 資料（Copyright (C) 2018 kumavis）適用 DBAD v1.2。明確封鎖網域與公網 IP 分別編譯，排除自身允許清單涵蓋項目，不納入模糊比對或擴張至子網域。其與 GPL-3.0 之衍生作品授權相容性尚未確認；如有權利異議，將評估獨立散布、調整或停止散布。
+2.3 MetaMask 資料（Copyright (C) 2018 kumavis）適用 DBAD v1.2。明確封鎖網域與公網 IP 分別編譯，排除自身允許清單涵蓋項目，不納入模糊比對或擴張至子網域。其與 GPL-3.0 之衍生作品授權相容性尚未確認；如收到權利人就該來源使用或散布提出異議或撤除通知，本專案將直接停止使用該來源，移除現行公開來源快照及相關設定，重新建置不含該來源的公開產物，並清除可控制的 CDN 快取；既有第三方副本及 Git 歷史不保證能完全撤回。
 
 2.4 對應來源及修改資訊：
 
-- [原始來源登錄](../tools/third-party-mrs-sources.json)｜[來源追溯及 SHA-256](../tools/third-party-mrs-provenance.json)
+- [原始來源登錄（含機器可讀授權識別及授權原文位置）](../tools/third-party-mrs-sources.json)｜[來源追溯及 SHA-256](../tools/third-party-mrs-provenance.json)
 - [原始位元組快照](../sources/mrs/)｜[公開 MRS 產物](../rules/)
 - [建置流程](../.github/workflows/update-third-party-mrs.yml)｜[公開建置核心](../tools/mrs-rust/src/public.rs)｜[共用合併核心](../tools/toolkit-rust/src/mrs/merge.rs)｜[Linux 執行檔授權](../tools/bin/THIRD_PARTY_LICENSES.txt)
 

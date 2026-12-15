@@ -1,3 +1,7 @@
+# Third-party rule notices, licenses and corresponding sources:
+# https://github.com/reg-chen/clash-resources/blob/main/docs/THIRD_PARTY_NOTICES.md
+# https://github.com/reg-chen/clash-resources/blob/main/tools/third-party-mrs-provenance.json
+
 ntp:
   enable: true
   write-to-system: true
