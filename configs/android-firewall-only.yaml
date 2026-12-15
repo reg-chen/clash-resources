@@ -117,6 +117,13 @@ rule-providers:
     url: https://rules.reginald.win/proxy/bankgov.yaml
     path: rules/proxy/bankgov.yaml
 
+  route-confirmed:
+    <<: *RULE-PROVIDER
+    type: http
+    behavior: classical
+    url: https://rules.reginald.win/proxy/confirmed.yaml
+    path: rules/proxy/confirmed.yaml
+
   dns-real-ip:
     <<: *RULE-PROVIDER
     type: http
@@ -146,6 +153,7 @@ rules:
 - RULE-SET,route-hls,DIRECT
 - RULE-SET,route-drm,DIRECT
 - RULE-SET,route-bankgov,DIRECT,no-resolve
+- RULE-SET,route-confirmed,DIRECT
 - RULE-SET,combined-security,REJECT
 - RULE-SET,combined-security-ip,REJECT,no-resolve
 - RULE-SET,combined-privacy,REJECT
