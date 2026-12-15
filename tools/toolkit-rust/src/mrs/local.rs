@@ -6,7 +6,58 @@ use std::{collections::BTreeMap,fs,path::{Component,Path,PathBuf},time::Instant}
 use crate::{controller::{self,Kind},logging::{self,Capture,LogKind,Sink},settings};
 use super::{build,compiler,summary,merge::{self,Converter,ExternalConverter},provenance::{self,Fingerprint,STATE,MANIFEST,HASHES},publish::{self,BuildLock},source::{self,Fetcher,Source,HttpFetcher}};
 
-const PROVIDERS:[&str;4]=["combined-security","combined-security-ip","combined-privacy","combined-ads"];
+const PROVIDERS:[(&str,&str);4]=[
+    ("rules/security/mrs/combined.mrs","combined-security"),
+    ("rules/security/mrs/combined-ip.mrs","combined-security-ip"),
+    ("rules/privacy/mrs/combined.mrs","combined-privacy"),
+    ("rules/ads/mrs/combined.mrs","combined-ads"),
+];
+
+// Keep notification state private and scoped to the output directory.
+// A missing state starts from the pre-build files, not a full refresh.
+type ProviderHashes=BTreeMap<String,String>;
+fn provider_hashes(root:&Path)->Result<ProviderHashes>{
+    let mut hashes=BTreeMap::new();
+    for (path,name) in PROVIDERS{
+        let target=publish::checked_target(root,path)?;
+        if target.is_file(){hashes.insert(name.into(),provenance::file_digest(&target)?);}
+    }
+    Ok(hashes)
+}
+fn changed_providers(previous:&ProviderHashes,current:&ProviderHashes)->Vec<&'static str>{
+    PROVIDERS.iter().filter_map(|&(_,name)|
+        (current.contains_key(name)&&previous.get(name)!=current.get(name)).then_some(name)
+    ).collect()
+}
+fn notification_baseline(path:&Path,root:&Path)->Result<ProviderHashes>{
+    match fs::read(path){
+        Ok(raw)=>Ok(serde_json::from_slice(&raw).context("Invalid MRS Controller notification state")?),
+        Err(e) if e.kind()==std::io::ErrorKind::NotFound=>{
+            let hashes=provider_hashes(root)?;
+            provenance::write_json(path,&hashes)?;
+            Ok(hashes)
+        }
+        Err(e)=>Err(e.into()),
+    }
+}
+fn refresh_changed(profile:&Map<String,Value>,root:&Path,state:&Path,mut baseline:ProviderHashes,sink:&mut impl Sink)->Result<Vec<String>>{
+    let current=provider_hashes(root)?;
+    let names=changed_providers(&baseline,&current);
+    if !settings::notify_mrs(profile){
+        // Disabled means no notifications or deferred updates for this run.
+        provenance::write_json(state,&current)?;
+        return Ok(Vec::new());
+    }
+    if names.is_empty(){return Ok(Vec::new());}
+    let pending=controller::refresh(profile,Kind::Rules,&names,true,sink);
+    for name in names{
+        if !pending.iter().any(|p|p==name){
+            if let Some(hash)=current.get(name){baseline.insert(name.to_owned(),hash.clone());}
+        }
+    }
+    provenance::write_json(state,&baseline)?;
+    Ok(pending)
+}
 
 pub struct Validated{
     pub root:PathBuf,
@@ -212,12 +263,14 @@ pub fn run_with_output(profile:Option<Map<String,Value>>,out_dir:Option<&Path>,o
         let fetcher=HttpFetcher::with_auth(crate::source_auth::request)?;
         let converter=ExternalConverter{executable:&exe};
         record.phase="build".into();
+        let notify_state=provenance::metadata_directory(&cache,&valid.root).join("controller-notified.json");
+        let baseline=notification_baseline(&notify_state,&valid.root)?;
         build_local(&valid,&work,&base.join("cache"),&exe,&builder,&fetcher,&converter,&mut log,&mut record.changes)?;
         record.phase="cleanup".into();
         // Remove successful staging and committed transaction before notification.
         publish::cleanup_workspace(&work,&mut log)?;
         record.phase="controller".into();
-        let pending=controller::refresh(&profile,Kind::Rules,&PROVIDERS,settings::notify_mrs(&profile),&mut log);
+        let pending=refresh_changed(&profile,&valid.root,&notify_state,baseline,&mut log)?;
         if pending.is_empty(){log.emit("MRS build valid; Controller refresh complete or disabled")?;}
         else{log.emit(&format!("MRS build valid; Controller pending: {}",pending.join(", ")))?;}
         record.pending=pending.len();
@@ -265,6 +318,29 @@ mod tests{
         fn convert(&self,_:&str,_:&Path,target:&Path,_:&mut dyn Sink)->Result<()>{
             self.calls.set(self.calls.get()+1);fs::write(target,b"MOCK-MRS")?;Ok(())
         }
+    }
+    #[test]
+    fn provider_notifications_only_changed_or_pending()->Result<()>{
+        let d=tempfile::tempdir()?;
+        let root=d.path().join("live");
+        fs::create_dir(&root)?;
+        let state=d.path().join("private/controller-notified.json");
+        for (path,_) in PROVIDERS{
+            let target=root.join(path);
+            fs::create_dir_all(target.parent().unwrap())?;
+            fs::write(target,b"old")?;
+        }
+        let baseline=notification_baseline(&state,&root)?;
+        assert!(changed_providers(&baseline,&provider_hashes(&root)?).is_empty());
+        fs::write(root.join(PROVIDERS[1].0),b"new")?;
+        assert_eq!(changed_providers(&baseline,&provider_hashes(&root)?),vec!["combined-security-ip"]);
+        fs::write(root.join("local-mrs.yaml"),b"metadata")?;
+        assert_eq!(changed_providers(&notification_baseline(&state,&root)?,&provider_hashes(&root)?),vec!["combined-security-ip"]);
+        let mut profile=Map::new();
+        profile.insert("notify_controller".into(),Value::Bool(false));
+        assert!(refresh_changed(&profile,&root,&state,baseline,&mut Log)?.is_empty());
+        assert!(changed_providers(&notification_baseline(&state,&root)?,&provider_hashes(&root)?).is_empty());
+        Ok(())
     }
     #[test]
     fn output_override_is_run_local_and_checks_takeover()->Result<()>{
