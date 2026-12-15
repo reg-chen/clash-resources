@@ -303,11 +303,11 @@
         "rules/security/mrs/combined-ip.mrs",
         "rules/security/mrs/combined.mrs"
       ],
-      "pinned_source_url": "https://raw.githubusercontent.com/MetaMask/eth-phishing-detect/c3f55b33742f6fc75e838c5655808bd918ee0020/src/config.json",
-      "source_commit_sha": "c3f55b33742f6fc75e838c5655808bd918ee0020",
-      "source_commit_url": "https://github.com/MetaMask/eth-phishing-detect/commit/c3f55b33742f6fc75e838c5655808bd918ee0020",
-      "source_sha256": "ad666c6240386dc1160d5256c1db290ae7e8c0fc8553b272fb7b95fe7d713b8a",
-      "source_size_bytes": 3866739,
+      "pinned_source_url": "https://raw.githubusercontent.com/MetaMask/eth-phishing-detect/175014509be3a8508ea1a271f25153fca6e69160/src/config.json",
+      "source_commit_sha": "175014509be3a8508ea1a271f25153fca6e69160",
+      "source_commit_url": "https://github.com/MetaMask/eth-phishing-detect/commit/175014509be3a8508ea1a271f25153fca6e69160",
+      "source_sha256": "eeac1f1515c8d8e361928b7f4352006300b1d4b845b3b7c2391871625f53b5c9",
+      "source_size_bytes": 3877595,
       "source_snapshot_path": "sources/mrs/security-metamask.json",
       "source_url": "https://raw.githubusercontent.com/MetaMask/eth-phishing-detect/main/src/config.json"
     },
@@ -347,6 +347,8 @@
         "compiler": "ca4825ba317d5c3bdc0822e64216c0f103fa58e4d80e1b2ee38f4e6f073526d4",
         "entry": {
           "format": "yaml",
+          "license": "MIT",
+          "license_text": "docs/licenses/MIT-anti-AD.txt",
           "name": "ads-antiad",
           "source": "https://raw.githubusercontent.com/privacy-protection-tools/anti-AD/master/anti-ad-clash.yaml",
           "target": "rules/ads/mrs/antiad.mrs"
@@ -375,8 +377,8 @@
     },
     {
       "path": "rules/security/mrs/combined.mrs",
-      "sha256": "73a2c780fc4f2e8de7faebc26ac45c78c545ace9d20eec0af9034ed7320fbc63",
-      "size_bytes": 9888293
+      "sha256": "ae4bd4f5c9f774ec123894ea89dfef8ee0b5b7928e7793467b5e33dc8f6e32a6",
+      "size_bytes": 9990632
     }
   ],
   "schema": 2
