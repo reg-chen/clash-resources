@@ -1,5 +1,8 @@
 payload:
-  # Exact hosts confirmed to require PROXY before the blocklists below.
+  # =====================================================================
+  # 確認放行
+  # 僅收錄已確認遭誤擋的精確網域；桌面走 PROXY，防火牆模式走 DIRECT。
+  # =====================================================================
   - DOMAIN,rar.tw
   - DOMAIN,apkpure.com
   - DOMAIN,m.apkpure.com

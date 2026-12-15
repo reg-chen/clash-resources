@@ -37,6 +37,7 @@ rule-providers:
     url: https://rules.reginald.win/security/mrs/combined.mrs
     path: rules/security/mrs/combined.mrs
 
+  # Security（IP / CIDR 合併 MRS）
   combined-security-ip:
     <<: *RULE-PROVIDER
     type: http
@@ -117,6 +118,7 @@ rule-providers:
     url: https://rules.reginald.win/proxy/bankgov.yaml
     path: rules/proxy/bankgov.yaml
 
+  # 確認放行（排除誤擋）
   route-confirmed:
     <<: *RULE-PROVIDER
     type: http
@@ -153,8 +155,10 @@ rules:
 - RULE-SET,route-hls,DIRECT
 - RULE-SET,route-drm,DIRECT
 - RULE-SET,route-bankgov,DIRECT,no-resolve
+# 確認放行（優先於 Security / Privacy / Ads）
 - RULE-SET,route-confirmed,DIRECT
 - RULE-SET,combined-security,REJECT
+# Security（IP / CIDR 合併 MRS）
 - RULE-SET,combined-security-ip,REJECT,no-resolve
 - RULE-SET,combined-privacy,REJECT
 - RULE-SET,combined-ads,REJECT

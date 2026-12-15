@@ -309,6 +309,9 @@ rule-providers:
     # url: https://rules.reginald.win/security/mrs/combined.mrs
     path: P:\\Clash\\rules\\security\\mrs\\combined.mrs
 
+  # =====================================================================
+  # 🟥 Security（IP / CIDR 合併 MRS）
+  # =====================================================================
   combined-security-ip:
     <<: *RULE-PROVIDER
     type: file
@@ -467,6 +470,9 @@ rule-providers:
     url: "https://rules.reginald.win/proxy/bankgov.yaml"
     path: "P:\\Clash\\rules\\proxy\\bankgov.yaml"
 
+  # =====================================================================
+  # 🟧 確認放行（排除誤擋）
+  # =====================================================================
   route-confirmed:
     <<: *RULE-PROVIDER
     type: http
@@ -523,13 +529,19 @@ rules:
   - RULE-SET,route-region,REGION-PROXY
   - RULE-SET,route-bankgov,BANKGOV-PROXY,no-resolve
 
-  # Confirmed exceptions to false positives in the blocklists below
+  # =====================================================================
+  # 🟧 確認放行（優先於 Security / Privacy / Ads）
+  # =====================================================================
   - RULE-SET,route-confirmed,PROXY
 
   # =====================================================================
   # 🟥 Security（合併 MRS）
   # =====================================================================
   - RULE-SET,combined-security,REJECT
+
+  # =====================================================================
+  # 🟥 Security（IP / CIDR 合併 MRS）
+  # =====================================================================
   - RULE-SET,combined-security-ip,REJECT,no-resolve
 
 
