@@ -303,11 +303,11 @@
         "rules/security/mrs/combined-ip.mrs",
         "rules/security/mrs/combined.mrs"
       ],
-      "pinned_source_url": "https://raw.githubusercontent.com/MetaMask/eth-phishing-detect/175014509be3a8508ea1a271f25153fca6e69160/src/config.json",
-      "source_commit_sha": "175014509be3a8508ea1a271f25153fca6e69160",
-      "source_commit_url": "https://github.com/MetaMask/eth-phishing-detect/commit/175014509be3a8508ea1a271f25153fca6e69160",
-      "source_sha256": "eeac1f1515c8d8e361928b7f4352006300b1d4b845b3b7c2391871625f53b5c9",
-      "source_size_bytes": 3877595,
+      "pinned_source_url": "https://raw.githubusercontent.com/MetaMask/eth-phishing-detect/7c08438898129d626723fd113deab1a58797d6fb/src/config.json",
+      "source_commit_sha": "7c08438898129d626723fd113deab1a58797d6fb",
+      "source_commit_url": "https://github.com/MetaMask/eth-phishing-detect/commit/7c08438898129d626723fd113deab1a58797d6fb",
+      "source_sha256": "2547f86a2bad9bcf9154368a58d8e84133c75feb4f4b4d5357e4873d45635c0b",
+      "source_size_bytes": 3881500,
       "source_snapshot_path": "sources/mrs/security-metamask.json",
       "source_url": "https://raw.githubusercontent.com/MetaMask/eth-phishing-detect/main/src/config.json"
     },
@@ -343,12 +343,10 @@
   "outputs": [
     {
       "build_fingerprint": {
-        "builder": "c095dbe148815a41bd839162a6bfeadb7189e99265dc1c660fe6909d96aa505a",
+        "builder": "1d85d468d6493c89f876954b2aeba34a0f5cf52aa3d48d9885222d00c652b008",
         "compiler": "ca4825ba317d5c3bdc0822e64216c0f103fa58e4d80e1b2ee38f4e6f073526d4",
         "entry": {
           "format": "yaml",
-          "license": "MIT",
-          "license_text": "docs/licenses/MIT-anti-AD.txt",
           "name": "ads-antiad",
           "source": "https://raw.githubusercontent.com/privacy-protection-tools/anti-AD/master/anti-ad-clash.yaml",
           "target": "rules/ads/mrs/antiad.mrs"
@@ -377,8 +375,8 @@
     },
     {
       "path": "rules/security/mrs/combined.mrs",
-      "sha256": "ae4bd4f5c9f774ec123894ea89dfef8ee0b5b7928e7793467b5e33dc8f6e32a6",
-      "size_bytes": 9990632
+      "sha256": "490534737062249e1d7fdca3ce6512406efbb1e0aa9dc244d7163ced29a462bb",
+      "size_bytes": 9941702
     }
   ],
   "schema": 2
