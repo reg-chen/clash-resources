@@ -1,0 +1,5 @@
+payload:
+  # Exact hosts confirmed to require PROXY before the blocklists below.
+  - DOMAIN,rar.tw
+  - DOMAIN,apkpure.com
+  - DOMAIN,m.apkpure.com

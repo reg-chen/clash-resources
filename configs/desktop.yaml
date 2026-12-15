@@ -467,6 +467,13 @@ rule-providers:
     url: "https://rules.reginald.win/proxy/bankgov.yaml"
     path: "P:\\Clash\\rules\\proxy\\bankgov.yaml"
 
+  route-confirmed:
+    <<: *RULE-PROVIDER
+    type: http
+    behavior: classical
+    url: "https://rules.reginald.win/proxy/confirmed.yaml"
+    path: "P:\\Clash\\rules\\proxy\\confirmed.yaml"
+
   dns-real-ip:
     <<: *RULE-PROVIDER
     type: http
@@ -515,6 +522,9 @@ rules:
   - RULE-SET,route-drm,DRM-PROXY
   - RULE-SET,route-region,REGION-PROXY
   - RULE-SET,route-bankgov,BANKGOV-PROXY,no-resolve
+
+  # Confirmed exceptions to false positives in the blocklists below
+  - RULE-SET,route-confirmed,PROXY
 
   # =====================================================================
   # 🟥 Security（合併 MRS）
