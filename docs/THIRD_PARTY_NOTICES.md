@@ -17,8 +17,8 @@
 | [MetaMask eth-phishing-detect](https://github.com/MetaMask/eth-phishing-detect) | `src/config.json` Web3 phishing domain／IP blocklist | **DBAD v1.2** | [原作者及完整授權](licenses/DBAD-1.2-MetaMask.txt) |
 | [abuse.ch Feodo Tracker](https://feodotracker.abuse.ch/blocklist/) | Recommended Botnet C2 IPv4 feed | **CC0** | [服務條款 §3.4](https://abuse.ch/terms-of-use/)、[CC0 全文](https://creativecommons.org/publicdomain/zero/1.0/legalcode) |
 | [AdGuard CNAME Trackers](https://github.com/AdguardTeam/cname-trackers) | CNAME disguised trackers 純網域清單 | **MIT** | [MIT 全文](licenses/MIT-AdGuard-CNAME.txt) |
-| [Frogeye First-party Trackers](https://hostfiles.frogeye.fr/) | 本機下載及合併第一方追蹤網域，不公開散布 | 產生工具為 MIT；資料再散布授權未獨立確認 | [上游工具授權](https://git.frogeye.fr/geoffrey/eulaurarien/src/branch/master/LICENSE) |
-| [Spamhaus DROP](https://www.spamhaus.org/blocklists/do-not-route-or-peer/) | 本機 IPv4／IPv6 CIDR 合併；保留各來源原始 JSONL、日期與著作權資訊，各來源預設 24 小時下載間隔（使用者可自行調整，須自行遵守上游配額及使用條款） | 專屬使用條款；僅本機使用 | [DROP 使用條款](https://www.spamhaus.org/blocklists/drop-fair-use-policy/) |
+| [Frogeye First-party Trackers](https://hostfiles.frogeye.fr/) | 僅推薦之外部來源；預設不勾選，由使用者自行啟用並直接向上游下載及本機合併，不散布原始或衍生資料 | 產生工具為 MIT；資料再散布授權未獨立確認 | [上游工具授權](https://git.frogeye.fr/geoffrey/eulaurarien/src/branch/master/LICENSE) |
+| [Spamhaus DROP](https://www.spamhaus.org/blocklists/do-not-route-or-peer/) | 僅推薦之外部 DROPv4／DROPv6 來源；兩者預設不勾選，由使用者各自啟用並直接向上游下載及本機合併，不散布原始或衍生資料；本機保留原始 JSONL、日期及著作權資訊，各來源預設 24 小時下載間隔（使用者可自行調整，須遵守上游配額及使用條款） | 專屬使用條款；僅本機使用 | [DROP 使用條款](https://www.spamhaus.org/blocklists/drop-fair-use-policy/) |
 | [anti-AD](https://github.com/privacy-protection-tools/anti-AD) | `anti-ad-clash.yaml` 廣告規則 | **MIT** | [原作者及 MIT 全文](licenses/MIT-anti-AD.txt) |
 
 2.1 本專案以非營利方式整合及免費散布規則資料。自 2026 年起對上游資料進行格式轉換、擷取、篩選、正規化、分類、去重、合併及 MRS 編譯；經處理之產物不代表上游原始版本。
@@ -34,6 +34,8 @@
 - [建置流程](../.github/workflows/update-third-party-mrs.yml)｜[公開建置核心](../tools/mrs-rust/src/public.rs)｜[共用合併核心](../tools/toolkit-rust/src/mrs/merge.rs)｜[Linux 執行檔授權](../tools/bin/THIRD_PARTY_LICENSES.txt)
 
 原始輸入、來源版本、雜湊及產物隨建置結果一併提交；無固定上游版本之即時來源以原始回應及雜湊識別。GPL 所要求之對應來源，依其適用範圍提供，並不限於原始規則快照。
+
+2.5 僅推薦之外部來源：Frogeye First-party Trackers、Spamhaus DROPv4 及 DROPv6 比照外部品牌圖像之引用方式，本專案僅登錄上游連結與本機選用設定，不鏡像、不內嵌、不代為公開散布其原始規則資料或含該來源之衍生產物；公開 CI、儲存庫、CDN 及 Toolkit 散布檔均不包含這些來源的規則資料。三者首次初始化及恢復預設時均不勾選；僅在使用者自行啟用後，由其裝置直接向上游下載、快取及本機編譯，不上傳本機資料或產物。推薦或提供下載功能不代表取得再散布權、上游授權、合作或背書，亦不免除本專案依法應負之義務。使用者應自行確認適用授權、服務條款及下載配額，不得將本機選用功能視為再散布許可。
 
 <a id="brand-artwork-and-trademarks"></a>
 <a id="third-party-artwork"></a>
