@@ -108,6 +108,11 @@ fn output_record(root:&Path,path:&str)->Result<Value>{
     ensure!(file.is_file() && size>=8,"Missing MRS output");
     Ok(json!({"path":path,"size_bytes":size,"sha256":provenance::file_digest(&file)?}))
 }
+fn security_ip_follows_domains(text:&str)->bool{
+    let lines:Vec<_>=text.lines().map(str::trim)
+        .filter(|line|!line.is_empty() && !line.starts_with('#')).collect();
+    lines.windows(2).any(|v|v==["- RULE-SET,combined-security,REJECT","- RULE-SET,combined-security-ip,REJECT,no-resolve"])
+}
 fn verify_profiles(root:&Path)->Result<()>{
     for profile in PROFILE_NAMES{
         let text=fs::read_to_string(root.join(format!("configs/{profile}.yaml")))?;
@@ -126,8 +131,7 @@ fn verify_profiles(root:&Path)->Result<()>{
             ensure!(text.lines().filter(|line|line.trim()==rule).count()==1,"Missing/duplicate rule {id}: {profile}");
         }
         if !ios{
-            let lines:Vec<_>=text.lines().map(str::trim).collect();
-            ensure!(lines.windows(2).any(|v|v==["- RULE-SET,combined-security,REJECT","- RULE-SET,combined-security-ip,REJECT,no-resolve"]),"Security IP ordering differs: {profile}");
+            ensure!(security_ip_follows_domains(&text),"Security IP ordering differs: {profile}");
         }
     }
     Ok(())
@@ -279,6 +283,15 @@ pub fn build_public(root:&Path,compiler:&Path,offline:bool,sink:&mut impl Sink)-
 #[cfg(test)]
 mod tests{
     use super::*;
+    #[test]fn security_ip_order_ignores_only_blank_and_comment_lines(){
+        let domains="- RULE-SET,combined-security,REJECT";
+        let ip="- RULE-SET,combined-security-ip,REJECT,no-resolve";
+        assert!(security_ip_follows_domains(&format!("{domains}\n{ip}")));
+        assert!(security_ip_follows_domains(&format!("  {domains}\n\n  # Security IP\n  {ip}")));
+        assert!(security_ip_follows_domains(&format!("{domains}\n# Security IP\n{ip}")));
+        assert!(!security_ip_follows_domains(&format!("{domains}\n# Security IP\n- DOMAIN,example.invalid,DIRECT\n{ip}")));
+        assert!(!security_ip_follows_domains(&format!("{ip}\n# Security IP\n{domains}")));
+    }
     #[test]fn public_pinning()->Result<()>{
         let s=Source{entry:json!({"name":"ads-test","source":"https://raw.githubusercontent.com/a/b/main/file.txt","format":"text"}).as_object().unwrap().clone()};
         let sha="a".repeat(40);
