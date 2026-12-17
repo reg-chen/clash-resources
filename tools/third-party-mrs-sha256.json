@@ -1,5 +1,5 @@
 {
-  "ads-antiad": "5486160fdd829b126e6f99ee577be248199b84a95a110d1b1e54d3e2417eca01",
+  "ads-antiad": "e0606473f01636b4c1f2056caff329b899a2668d24fbbeaf55efa3f987bdd64b",
   "ads-loyalsoldier": "cf48135ddabb46db5f29a0b4e771cd582171e80385f6ee4c7f53b9d83f962f6a",
   "ads-popup": "17bceece5efedc5e5a88d483bd5c39f7e470c6e0f0b9038161259f78f6db421d",
   "privacy-cname-adguard": "f04ca522a51f325e4e7e3567006483535465a75998d5676ab9dd2698ff576d1a",
@@ -20,7 +20,7 @@
   "security-ip-feodo": "7c72fe807208617db78267d93ec45b2ef020c7cbcd2127b271d57a659f300bd8",
   "security-ip-hagezi": "21d09dc5cf521bfd5e12f94bbf8a6204bb5b066bf78cb19068b0018140480d8c",
   "security-ip-phishing": "e04cf6bf2f80cdf24c4e4fac2d08d4201e5a7ab52c4b7496364f0bc988f82e93",
-  "security-metamask": "3056ccfcba1c37f821c4adc328b268239fc0d993393d656f5e0b053f7ceaf380",
+  "security-metamask": "f9bd3aae462809c056b01296635988fd0f8a8d77fd1e840e5ae9330ba9356817",
   "security-phishing": "3e9ed4421128e8e39a69e809ac48e3bbf6451b0b908c22248ff8b1f7cb7bfc25",
   "security-threat": "6d3be92a62f37fb1750d62290c702a8d9970758b23f861765a7f80a08c448f2f"
 }
