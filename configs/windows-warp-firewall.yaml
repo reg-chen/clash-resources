@@ -177,32 +177,12 @@ rule-providers:
     url: https://rules.reginald.win/dns/real-ip.yaml
     path: ./rules/dns/real-ip.yaml
 
-
-
-
-
   network-ports:
     <<: *RULE-PROVIDER
     type: http
     behavior: classical
     url: https://rules.reginald.win/network/ports.yaml
     path: ./rules/network/ports.yaml
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
 rules:
   - RULE-SET,reject-confirmed,REJECT
