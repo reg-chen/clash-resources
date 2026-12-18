@@ -1,0 +1,325 @@
+# Third-party rule notices, licenses and corresponding sources:
+# https://github.com/reg-chen/clash-resources/blob/main/docs/THIRD_PARTY_NOTICES.md
+# https://github.com/reg-chen/clash-resources/blob/main/tools/third-party-mrs-provenance.json
+
+# =====================================================================
+# Windows WARP Firewall
+# - WARP / DIRECT / REJECT only; no PIA / Surfshark override
+# - WARP reuses the local Desktop provider; rule caches remain relative to Mihomo HomeDir
+# - Optional local private.yaml is supported; missing file acts as an empty rule set in Clash Party
+# - Existing route exceptions retain firewall-only ordering and use WARP-PROXY
+# - WebView2 still passes Security first, then bypasses Privacy / Ads
+# =====================================================================
+
+# WARP stays local because warp.yaml contains the WireGuard private key.
+proxy-providers:
+  warp-local:
+    type: file
+    path: "P:\\Clash\\providers\\warp.yaml"
+    # WG is initialized on first connection; an eager check removes the
+    # post-reboot need to press WARP latency test manually.
+    # Retry every minute if the network is not yet ready at startup.
+    health-check:
+      url: http://cp.cloudflare.com/generate_204
+      enable: true
+      interval: 60
+      timeout: 8000
+      lazy: false
+      expected-status: 204
+
+proxy-groups:
+  # =====================================================================
+  # WARP 專用（替代網路路徑／連線相容性）
+  # =====================================================================
+  - name: WARP-PROXY
+    type: select
+    default-selected: WARP
+    proxies:
+      - WARP
+      - DIRECT
+      - REJECT
+
+  # WARP 保留既有策略組，warp-local 僅提供單一 warp-01 隧道
+  - name: WARP
+    type: fallback
+    hidden: true
+    url: http://cp.cloudflare.com/generate_204
+    interval: 60
+    lazy: false
+    use:
+      - warp-local
+
+ntp:
+  enable: true
+  write-to-system: true
+  server: time.stdtime.gov.tw
+  port: 123
+  interval: 30
+
+x-rule-provider-common: &RULE-PROVIDER
+  interval: 3600
+  proxy: DIRECT
+
+rule-providers:
+  combined-security:
+    <<: *RULE-PROVIDER
+    type: http
+    behavior: domain
+    format: mrs
+    url: https://rules.reginald.win/security/mrs/combined.mrs
+    path: ./rules/security/mrs/combined.mrs
+
+  combined-security-ip:
+    <<: *RULE-PROVIDER
+    type: http
+    behavior: ipcidr
+    format: mrs
+    url: https://rules.reginald.win/security/mrs/combined-ip.mrs
+    path: ./rules/security/mrs/combined-ip.mrs
+
+  combined-privacy:
+    <<: *RULE-PROVIDER
+    type: http
+    behavior: domain
+    format: mrs
+    url: https://rules.reginald.win/privacy/mrs/combined.mrs
+    path: ./rules/privacy/mrs/combined.mrs
+
+  combined-ads:
+    <<: *RULE-PROVIDER
+    type: http
+    behavior: domain
+    format: mrs
+    url: https://rules.reginald.win/ads/mrs/combined.mrs
+    path: ./rules/ads/mrs/combined.mrs
+
+  reject-confirmed:
+    <<: *RULE-PROVIDER
+    type: http
+    behavior: classical
+    url: https://rules.reginald.win/confirmed/custom.yaml
+    path: ./rules/confirmed/custom.yaml
+
+  direct-dns:
+    <<: *RULE-PROVIDER
+    type: http
+    behavior: classical
+    url: https://rules.reginald.win/direct/dns.yaml
+    path: ./rules/direct/dns.yaml
+
+  direct-process:
+    <<: *RULE-PROVIDER
+    type: http
+    behavior: classical
+    url: https://rules.reginald.win/direct/process.yaml
+    path: ./rules/direct/process.yaml
+
+  direct-windows:
+    <<: *RULE-PROVIDER
+    type: http
+    behavior: classical
+    url: https://rules.reginald.win/direct/windows.yaml
+    path: ./rules/direct/windows.yaml
+
+  direct-media:
+    <<: *RULE-PROVIDER
+    type: http
+    behavior: classical
+    url: https://rules.reginald.win/direct/media.yaml
+    path: ./rules/direct/media.yaml
+
+  # Local-only private rules. Clash Party treats a missing file as an empty provider;
+  # creating/saving private.yaml later takes effect without changing this profile.
+  direct-private:
+    type: file
+    behavior: classical
+    path: ./private.yaml
+
+  direct-webview2:
+    <<: *RULE-PROVIDER
+    type: http
+    behavior: classical
+    url: https://rules.reginald.win/direct/webview2.yaml
+    path: ./rules/direct/webview2.yaml
+
+  route-ai:
+    <<: *RULE-PROVIDER
+    type: http
+    behavior: classical
+    url: https://rules.reginald.win/proxy/ai.yaml
+    path: ./rules/proxy/ai.yaml
+
+  route-hls:
+    <<: *RULE-PROVIDER
+    type: http
+    behavior: classical
+    url: https://rules.reginald.win/proxy/hls.yaml
+    path: ./rules/proxy/hls.yaml
+
+  route-drm:
+    <<: *RULE-PROVIDER
+    type: http
+    behavior: classical
+    url: https://rules.reginald.win/proxy/drm.yaml
+    path: ./rules/proxy/drm.yaml
+
+  route-bankgov:
+    <<: *RULE-PROVIDER
+    type: http
+    behavior: classical
+    url: https://rules.reginald.win/proxy/bankgov.yaml
+    path: ./rules/proxy/bankgov.yaml
+
+  dns-real-ip:
+    <<: *RULE-PROVIDER
+    type: http
+    behavior: domain
+    url: https://rules.reginald.win/dns/real-ip.yaml
+    path: ./rules/dns/real-ip.yaml
+
+
+
+
+
+  network-ports:
+    <<: *RULE-PROVIDER
+    type: http
+    behavior: classical
+    url: https://rules.reginald.win/network/ports.yaml
+    path: ./rules/network/ports.yaml
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+rules:
+  - RULE-SET,reject-confirmed,REJECT
+  - RULE-SET,network-ports,REJECT
+
+  - RULE-SET,direct-dns,WARP-PROXY
+  - RULE-SET,direct-windows,WARP-PROXY
+  - RULE-SET,direct-process,WARP-PROXY
+  - RULE-SET,direct-media,WARP-PROXY
+  - RULE-SET,direct-private,WARP-PROXY
+
+  - RULE-SET,route-ai,WARP-PROXY
+  - RULE-SET,route-hls,WARP-PROXY
+  - RULE-SET,route-drm,WARP-PROXY
+  - RULE-SET,route-bankgov,WARP-PROXY,no-resolve
+
+  - RULE-SET,combined-security,REJECT
+  - RULE-SET,combined-security-ip,REJECT,no-resolve
+
+  # WebView2 still passes Security, then uses WARP-PROXY before Privacy / Ads.
+  - RULE-SET,direct-webview2,WARP-PROXY
+
+  - RULE-SET,combined-privacy,REJECT
+  - RULE-SET,combined-ads,REJECT
+  - MATCH,WARP-PROXY
+
+ipv6: true
+mode: rule
+mixed-port: 7890
+socks-port: 7891
+port: 7892
+redir-port: 0
+tproxy-port: 0
+allow-lan: false
+unified-delay: true
+tcp-concurrent: false
+log-level: info
+find-process-mode: strict
+bind-address: '*'
+
+lan-allowed-ips:
+  - 0.0.0.0/0
+  - ::/0
+lan-disallowed-ips: []
+authentication: []
+skip-auth-prefixes:
+  - 127.0.0.1/32
+  - ::1/128
+
+tun:
+  enable: true
+  stack: mips
+  auto-route: true
+  auto-redirect: false
+  auto-detect-interface: true
+  dns-hijack:
+    - any:53
+  mtu: 1500
+  device: Mihomo
+  strict-route: true
+
+dns:
+  enable: true
+  ipv6: true
+  enhanced-mode: fake-ip
+  fake-ip-range: 198.18.0.1/16
+  fake-ip-filter:
+    - RULE-SET,route-bankgov,real-ip
+    - RULE-SET,dns-real-ip,real-ip
+    - MATCH,fake-ip
+  use-hosts: true
+  use-system-hosts: true
+  respect-rules: true
+  default-nameserver:
+    - 1.1.1.1#DIRECT
+    - 8.8.8.8#DIRECT
+  nameserver:
+    - https://cloudflare-dns.com/dns-query#DIRECT
+    - https://dns.google/dns-query#DIRECT
+    - https://dns.quad9.net/dns-query#DIRECT
+  proxy-server-nameserver:
+    - https://cloudflare-dns.com/dns-query#DIRECT
+    - https://dns.google/dns-query#DIRECT
+    - https://dns.quad9.net/dns-query#DIRECT
+  fake-ip-filter-mode: rule
+
+sniffer:
+  enable: true
+  parse-pure-ip: true
+  force-dns-mapping: true
+  override-destination: false
+  sniff:
+    HTTP:
+      ports:
+        - 80
+        - 8080-8880
+      override-destination: true
+    TLS:
+      ports:
+        - 443
+        - 8443
+    QUIC:
+      ports:
+        - 443
+        - 8443
+
+profile:
+  store-selected: true
+  store-fake-ip: true
+
+geo-auto-update: true
+geo-update-interval: 24
+geodata-mode: false
+geox-url:
+  geoip: https://cdn.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@release/geoip-lite.dat
+  geosite: https://cdn.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@release/geosite.dat
+  mmdb: https://cdn.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@release/geoip.metadb
+  asn: https://cdn.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@release/GeoLite2-ASN.mmdb
+
+hosts: {}
