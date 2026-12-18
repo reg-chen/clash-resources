@@ -15,7 +15,7 @@
 proxy-providers:
   warp-local:
     type: file
-    path: "P:\\Clash\\providers\\warp.yaml"
+    path: "D:\\Clash\\providers\\warp.yaml"
     # WG is initialized on first connection; an eager check removes the
     # post-reboot need to press WARP latency test manually.
     # Retry every minute if the network is not yet ready at startup.
