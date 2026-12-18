@@ -33,6 +33,7 @@ proxy-groups:
   # =====================================================================
   - name: WARP-PROXY
     type: select
+    icon: https://icons.reginald.win/fluent-emoji-flat/shield.svg
     default-selected: WARP
     proxies:
       - WARP
@@ -56,11 +57,15 @@ ntp:
   port: 123
   interval: 30
 
+# 共用 Rule Provider 設定（YAML merge key）
 x-rule-provider-common: &RULE-PROVIDER
   interval: 3600
   proxy: DIRECT
 
 rule-providers:
+  # =====================================================================
+  # 🟥 Security（Threat / Phishing / DynDNS / Custom 合併 MRS）
+  # =====================================================================
   combined-security:
     <<: *RULE-PROVIDER
     type: http
@@ -69,6 +74,9 @@ rule-providers:
     url: https://rules.reginald.win/security/mrs/combined.mrs
     path: ./rules/security/mrs/combined.mrs
 
+  # =====================================================================
+  # 🟥 Security（IP / CIDR 合併 MRS）
+  # =====================================================================
   combined-security-ip:
     <<: *RULE-PROVIDER
     type: http
@@ -77,6 +85,9 @@ rule-providers:
     url: https://rules.reginald.win/security/mrs/combined-ip.mrs
     path: ./rules/security/mrs/combined-ip.mrs
 
+  # =====================================================================
+  # 🟥 Privacy（Native Trackers / Custom 合併 MRS）
+  # =====================================================================
   combined-privacy:
     <<: *RULE-PROVIDER
     type: http
@@ -85,6 +96,9 @@ rule-providers:
     url: https://rules.reginald.win/privacy/mrs/combined.mrs
     path: ./rules/privacy/mrs/combined.mrs
 
+  # =====================================================================
+  # 🟥 Ads（Anti-AD / Loyalsoldier / Popup / Custom 合併 MRS）
+  # =====================================================================
   combined-ads:
     <<: *RULE-PROVIDER
     type: http
@@ -93,6 +107,9 @@ rule-providers:
     url: https://rules.reginald.win/ads/mrs/combined.mrs
     path: ./rules/ads/mrs/combined.mrs
 
+  # =====================================================================
+  # ⛔ Confirmed blocks（高確定性，優先於 WARP-PROXY）
+  # =====================================================================
   reject-confirmed:
     <<: *RULE-PROVIDER
     type: http
@@ -100,6 +117,9 @@ rule-providers:
     url: https://rules.reginald.win/confirmed/custom.yaml
     path: ./rules/confirmed/custom.yaml
 
+  # =====================================================================
+  # 🟩 特殊 DNS（WARP-PROXY）
+  # =====================================================================
   direct-dns:
     <<: *RULE-PROVIDER
     type: http
@@ -107,6 +127,9 @@ rule-providers:
     url: https://rules.reginald.win/direct/dns.yaml
     path: ./rules/direct/dns.yaml
 
+  # =====================================================================
+  # 🟩 特殊程式（WARP-PROXY）
+  # =====================================================================
   direct-process:
     <<: *RULE-PROVIDER
     type: http
@@ -114,6 +137,9 @@ rule-providers:
     url: https://rules.reginald.win/direct/process.yaml
     path: ./rules/direct/process.yaml
 
+  # =====================================================================
+  # 🟩 Windows core services (Update / Store / Phone Link / Auth / Push)
+  # =====================================================================
   direct-windows:
     <<: *RULE-PROVIDER
     type: http
@@ -121,6 +147,9 @@ rule-providers:
     url: https://rules.reginald.win/direct/windows.yaml
     path: ./rules/direct/windows.yaml
 
+  # =====================================================================
+  # 🟩 媒體／VPN 相容性（WARP-PROXY）
+  # =====================================================================
   direct-media:
     <<: *RULE-PROVIDER
     type: http
@@ -128,6 +157,9 @@ rule-providers:
     url: https://rules.reginald.win/direct/media.yaml
     path: ./rules/direct/media.yaml
 
+  # =====================================================================
+  # 🟩 私有規則（僅本機，不上 GitHub）
+  # =====================================================================
   # Local-only private rules. Clash Party treats a missing file as an empty provider;
   # creating/saving private.yaml later takes effect without changing this profile.
   direct-private:
@@ -135,6 +167,9 @@ rule-providers:
     behavior: classical
     path: ./private.yaml
 
+  # =====================================================================
+  # 🟩 WebView2（Security 照擋，跳過後續 Privacy / Ads）
+  # =====================================================================
   direct-webview2:
     <<: *RULE-PROVIDER
     type: http
@@ -142,6 +177,9 @@ rule-providers:
     url: https://rules.reginald.win/direct/webview2.yaml
     path: ./rules/direct/webview2.yaml
 
+  # =====================================================================
+  # 🟧 AI（WARP-PROXY）
+  # =====================================================================
   route-ai:
     <<: *RULE-PROVIDER
     type: http
@@ -149,6 +187,9 @@ rule-providers:
     url: https://rules.reginald.win/proxy/ai.yaml
     path: ./rules/proxy/ai.yaml
 
+  # =====================================================================
+  # 🟧 HLS（WARP-PROXY）
+  # =====================================================================
   route-hls:
     <<: *RULE-PROVIDER
     type: http
@@ -156,6 +197,9 @@ rule-providers:
     url: https://rules.reginald.win/proxy/hls.yaml
     path: ./rules/proxy/hls.yaml
 
+  # =====================================================================
+  # 🟧 DRM（WARP-PROXY）
+  # =====================================================================
   route-drm:
     <<: *RULE-PROVIDER
     type: http
@@ -163,6 +207,9 @@ rule-providers:
     url: https://rules.reginald.win/proxy/drm.yaml
     path: ./rules/proxy/drm.yaml
 
+  # =====================================================================
+  # 🟦 台灣政府 / 公部門 / 銀行
+  # =====================================================================
   route-bankgov:
     <<: *RULE-PROVIDER
     type: http
@@ -170,6 +217,9 @@ rule-providers:
     url: https://rules.reginald.win/proxy/bankgov.yaml
     path: ./rules/proxy/bankgov.yaml
 
+  # =====================================================================
+  # 🟦 DNS 真實 IP（fake-ip 模式例外）
+  # =====================================================================
   dns-real-ip:
     <<: *RULE-PROVIDER
     type: http
@@ -177,6 +227,9 @@ rule-providers:
     url: https://rules.reginald.win/dns/real-ip.yaml
     path: ./rules/dns/real-ip.yaml
 
+  # =====================================================================
+  # 🟥 Risk Ports - Encrypted DNS / Internet Egress
+  # =====================================================================
   network-ports:
     <<: *RULE-PROVIDER
     type: http
@@ -185,28 +238,58 @@ rule-providers:
     path: ./rules/network/ports.yaml
 
 rules:
+  # =====================================================================
+  # ⛔ Confirmed blocks / Risk Ports
+  # =====================================================================
   - RULE-SET,reject-confirmed,REJECT
   - RULE-SET,network-ports,REJECT
 
+  # =====================================================================
+  # 🟩 特殊路由例外（WARP / DIRECT / REJECT 可切換）
+  # =====================================================================
   - RULE-SET,direct-dns,WARP-PROXY
   - RULE-SET,direct-windows,WARP-PROXY
   - RULE-SET,direct-process,WARP-PROXY
   - RULE-SET,direct-media,WARP-PROXY
   - RULE-SET,direct-private,WARP-PROXY
 
+  # =====================================================================
+  # 🟧 特殊路由
+  # =====================================================================
   - RULE-SET,route-ai,WARP-PROXY
   - RULE-SET,route-hls,WARP-PROXY
   - RULE-SET,route-drm,WARP-PROXY
   - RULE-SET,route-bankgov,WARP-PROXY,no-resolve
 
+  # =====================================================================
+  # 🟥 Security（合併 MRS）
+  # =====================================================================
   - RULE-SET,combined-security,REJECT
+
+  # =====================================================================
+  # 🟥 Security（IP / CIDR 合併 MRS）
+  # =====================================================================
   - RULE-SET,combined-security-ip,REJECT,no-resolve
 
-  # WebView2 still passes Security, then uses WARP-PROXY before Privacy / Ads.
+  # =====================================================================
+  # 🟩 WebView2
+  # =====================================================================
+  # Security 照擋，但跳過後續 Privacy / Ads
   - RULE-SET,direct-webview2,WARP-PROXY
 
+  # =====================================================================
+  # 🟥 Privacy（合併 MRS：Native Trackers / Custom）
+  # =====================================================================
   - RULE-SET,combined-privacy,REJECT
+
+  # =====================================================================
+  # 🟥 Ads（合併 MRS）
+  # =====================================================================
   - RULE-SET,combined-ads,REJECT
+
+  # =====================================================================
+  # 🌐 Default
+  # =====================================================================
   - MATCH,WARP-PROXY
 
 ipv6: true
