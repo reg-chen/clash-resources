@@ -1,7 +1,7 @@
 {
-  "ads-antiad": "e0606473f01636b4c1f2056caff329b899a2668d24fbbeaf55efa3f987bdd64b",
-  "ads-loyalsoldier": "de942a728d409f7f0db0254ead18e67d4b3cad1a2eb64491159505599cf26a82",
-  "ads-popup": "08e1dacd64f965588c8e71d4a2fc63a205a388f610ba5c788697a8d56f983db3",
+  "ads-antiad": "7c1fc600e22758d208330275cd58ca785e72a77865c321ef4c14ba4fead875c7",
+  "ads-loyalsoldier": "84f5d4eb5c210e0dd9e8adcdb0c91057588e26289350d92fb71b198aecc3334c",
+  "ads-popup": "e8c07d11ab0d4979a6b5d74d8fe903ceff3d8b9cba527bf1869c5bc009f99ca3",
   "privacy-cname-adguard": "f04ca522a51f325e4e7e3567006483535465a75998d5676ab9dd2698ff576d1a",
   "privacy-native-amazon": "02625cf71ada42e53a7d9ae702175475d6154b32a0148e7fbc693fbec8d7715f",
   "privacy-native-apple": "cb58800d0effe78a4ac52e4cb5490441f4a6f980be0970008625a2d83d614e6a",
@@ -13,14 +13,14 @@
   "privacy-native-tiktok": "19675aa352037161970aa54e65c8caf7bcb7f8a2fc55f50f2f284f0f54d76eb0",
   "privacy-native-vivo": "893fe760641bd3569d92f7f59524c02a860b4ad3f3e1806fd75148bfed6c9b58",
   "privacy-native-winoffice": "efb9f0a07ab824f65b59afc6bba016d8332282fc9da6638d69036c99f497684a",
-  "privacy-native-xiaomi": "f6969caa18798ba2781073939f7477e6f90c0d9cfc4c1ba5ffe70d5ad739eb83",
+  "privacy-native-xiaomi": "f666b4fb88789aa3900fc46074ab1125ba4c8f174ebd44cc884bc07394acf902",
   "security-dyndns": "de0dc25b3a5799e173b2ee61f55f4f612e6e8498df488aa578639e93ce5849ec",
-  "security-fake": "144ce409618eedf0f21bca6d77662dfc3f5593fb6e0d593b722a4fe6e4623e77",
+  "security-fake": "9d3a5f19705f12748c0b4bd3ba7011f12de093163d300e1ed4e70a49ebc58960",
   "security-hoster": "8a4c1e52aa46098e2715905943db44c834ec3f206e7135b4b2026cd45d821954",
   "security-ip-feodo": "7c72fe807208617db78267d93ec45b2ef020c7cbcd2127b271d57a659f300bd8",
   "security-ip-hagezi": "6ce3d5e9403cb892a92b32d6ae868fcc5476785c6c5f59c541d5a6f3d640c445",
   "security-ip-phishing": "e04cf6bf2f80cdf24c4e4fac2d08d4201e5a7ab52c4b7496364f0bc988f82e93",
-  "security-metamask": "eabac227710f5280919b5413d5aacece6dcf18b2a408ad69dcdfa4bf62b295eb",
+  "security-metamask": "3bf0a22d8a0bccd5711b625d4a2c0433ad7518bbae8b74a883bedbb88dc2de63",
   "security-phishing": "6b7d104a19be8c79c7cc1e238310b92afe4a306843253c4e8132d60fd96f019e",
-  "security-threat": "60aa10b5045828cc01a92ea5e249f65fac0786884a379cdb89ee18aad10255ae"
+  "security-threat": "dd9708091014ef68b4fe00499075464351364043d4555e2896a03765306c4510"
 }
