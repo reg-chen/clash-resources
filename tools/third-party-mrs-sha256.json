@@ -1,7 +1,7 @@
 {
   "ads-antiad": "e0606473f01636b4c1f2056caff329b899a2668d24fbbeaf55efa3f987bdd64b",
   "ads-loyalsoldier": "de942a728d409f7f0db0254ead18e67d4b3cad1a2eb64491159505599cf26a82",
-  "ads-popup": "6e5d15b9157ce7c2dbc076c9f42a860368e1605c6ae7e74a0ab8b6d87b697ba1",
+  "ads-popup": "9df1ab31ca64259216a67ffa8eee0cfd5fdaa67d87ea880feacc651e2777c4ba",
   "privacy-cname-adguard": "f04ca522a51f325e4e7e3567006483535465a75998d5676ab9dd2698ff576d1a",
   "privacy-native-amazon": "02625cf71ada42e53a7d9ae702175475d6154b32a0148e7fbc693fbec8d7715f",
   "privacy-native-apple": "cb58800d0effe78a4ac52e4cb5490441f4a6f980be0970008625a2d83d614e6a",
@@ -15,12 +15,12 @@
   "privacy-native-winoffice": "efb9f0a07ab824f65b59afc6bba016d8332282fc9da6638d69036c99f497684a",
   "privacy-native-xiaomi": "f6969caa18798ba2781073939f7477e6f90c0d9cfc4c1ba5ffe70d5ad739eb83",
   "security-dyndns": "de0dc25b3a5799e173b2ee61f55f4f612e6e8498df488aa578639e93ce5849ec",
-  "security-fake": "f48a88c90a53cb79b9a3228d52b003d02cd72a1fb0a9679ba43e0236f3dfcb6f",
+  "security-fake": "88b0ca7f2e5d2eaa12d56db68352a2603068c3ae6ba406a1e6dd7c470e0b455b",
   "security-hoster": "8a4c1e52aa46098e2715905943db44c834ec3f206e7135b4b2026cd45d821954",
   "security-ip-feodo": "7c72fe807208617db78267d93ec45b2ef020c7cbcd2127b271d57a659f300bd8",
-  "security-ip-hagezi": "5e846cd595de43a466d078a673142a59bdcc3cd9b0faedb71f4cfa998d7411bb",
+  "security-ip-hagezi": "6ce3d5e9403cb892a92b32d6ae868fcc5476785c6c5f59c541d5a6f3d640c445",
   "security-ip-phishing": "e04cf6bf2f80cdf24c4e4fac2d08d4201e5a7ab52c4b7496364f0bc988f82e93",
-  "security-metamask": "dc06b656e7a909c75347b16397b7ddcdc40a66f1df72a10ebb22ddc19c032397",
+  "security-metamask": "b0cc0551fce61a9563c10a38fed5e47aea8aea1e0638a4010af184385dc70f1c",
   "security-phishing": "1a67272a416092899cd4a41230edd14563e3cee7a33b98806637020740f3457d",
-  "security-threat": "eccd057b6bf8f26e7c2dcfb0480484e21fe1a4b57f73a24abf587e1bc79a1611"
+  "security-threat": "6b7918633583a071ad1d1af7eeda1e49defda8682c35127c933b87456a37feca"
 }
