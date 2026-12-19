@@ -1,16 +1,10 @@
 //! One current-user scheduled executable shared by Local MRS and WARP.
-//! Preserve the established Task Scheduler COM lifecycle and timing.
+//! The Task Scheduler service is accessed with native COM, not shell scripts.
 use anyhow::{ensure,Context,Result};
+use chrono::{Datelike,Duration,NaiveDateTime,Timelike};
 use serde::{Deserialize,Serialize};
-use std::{ffi::{OsStr,OsString},path::PathBuf,time::Duration};
-use crate::{logging,windows::powershell};
-
-const PREFIX:&str=include_str!("prefix.ps1");
-const EXECUTABLE:&str=include_str!("executable.ps1");
-const COMMON:&str=include_str!("common.ps1");
-const SUFFIX:&str=include_str!("suffix.ps1");
-const MRS:&str=include_str!("mrs.ps1");
-const WARP:&str=include_str!("warp.ps1");
+use std::path::{Path,PathBuf};
+use crate::logging;
 
 #[derive(Clone,Copy,Debug,PartialEq,Eq,Serialize,Deserialize)]
 #[serde(rename_all="lowercase")]
@@ -19,18 +13,10 @@ impl Task{
     pub const fn name(self)->&'static str{
         match self{Self::Mrs=>"Clash Local MRS Refresh",Self::Warp=>"Clash WARP Refresh"}
     }
-    fn script(self)->String{
-        [PREFIX,EXECUTABLE,COMMON,match self{Self::Mrs=>MRS,Self::Warp=>WARP},SUFFIX].join("\n")
-    }
 }
-
 #[derive(Clone,Copy,Debug,PartialEq,Eq,Serialize,Deserialize)]
 #[serde(rename_all="lowercase")]
 pub enum WarpMode{Monthly,Daily,Interval}
-impl WarpMode{
-    fn value(self)->&'static str{match self{Self::Monthly=>"monthly",Self::Daily=>"daily",Self::Interval=>"interval"}}
-}
-
 #[derive(Clone,Debug)]
 pub enum Schedule{
     Mrs{hours:u32},
@@ -38,24 +24,22 @@ pub enum Schedule{
 }
 impl Schedule{
     fn task(&self)->Task{match self{Self::Mrs{..}=>Task::Mrs,Self::Warp{..}=>Task::Warp}}
-    fn parameters(&self)->Result<Vec<(OsString,OsString)>>{
+    fn arguments(&self)->Result<String>{
         match self{
             Self::Mrs{hours}=>{
                 ensure!((1..=744).contains(hours),"排程間隔必須為 1–744 的整數小時。");
-                Ok(vec![var("MRS_TASK_HOURS",hours.to_string()),var("TOOLKIT_TASK_ARGUMENTS","--mrs")])
+                Ok("--mrs".into())
             }
-            Self::Warp{out_dir,mode,time,interval_days}=>{
+            Self::Warp{out_dir,time,interval_days,..}=>{
                 ensure!((1..=365).contains(interval_days),"排程間隔天數必須為 1 至 365 的整數。");
                 ensure!(valid_clock(time),"Invalid HH:mm time");
                 let path=out_dir.to_str().context("Invalid output directory encoding")?;
-                ensure!(!path.trim().is_empty() && !path.contains(['"', '\0', '\r', '\n']),"請選擇有效的輸出目錄。");
-                let args=format!("--warp --out-dir {}",quote_arg(path));
-                Ok(vec![var("WARP_TASK_MODE",mode.value()),var("WARP_TASK_TIME",time),var("WARP_TASK_INTERVAL",interval_days.to_string()),var("TOOLKIT_TASK_ARGUMENTS",args)])
+                ensure!(!path.trim().is_empty() && !path.contains(['"','\0','\r','\n']),"請選擇有效的輸出目錄。");
+                Ok(format!("--warp --out-dir {}",crate::windows::elevation::quote_arg(path)))
             }
         }
     }
 }
-
 fn valid_clock(time:&str)->bool{
     let bytes=time.as_bytes();
     bytes.len()==5 && bytes[2]==b':' && bytes[..2].iter().all(u8::is_ascii_digit)
@@ -63,56 +47,76 @@ fn valid_clock(time:&str)->bool{
         && time[..2].parse::<u8>().is_ok_and(|v|v<24)
         && time[3..].parse::<u8>().is_ok_and(|v|v<60)
 }
-
-/// Windows CRT command-line quoting, including a trailing path separator.
-/// Values containing quotes are rejected before this helper is called.
-fn quote_arg(value:&str)->String{
-    let trailing=value.chars().rev().take_while(|c|*c=='\\').count();
-    format!("\"{value}{}\"","\\".repeat(trailing))
+fn calendar_date(now:NaiveDateTime,hour:u32,minute:u32)->Result<NaiveDateTime>{
+    now.date().and_hms_opt(hour,minute,0).context("Invalid schedule time")
 }
-
-fn var(key:&str,value:impl AsRef<OsStr>)->(OsString,OsString){
-    (key.into(),value.as_ref().to_owned())
+fn boundary(value:NaiveDateTime)->String{value.format("%Y-%m-%dT%H:%M:%S").to_string()}
+fn duration_hours(hours:u32)->String{
+    match (hours/24,hours%24){
+        (0,h)=>format!("PT{h}H"),
+        (d,0)=>format!("P{d}D"),
+        (d,h)=>format!("P{d}DT{h}H"),
+    }
+}
+fn xml_text(value:&str)->Result<String>{
+    ensure!(value.chars().all(|c|!c.is_control()||matches!(c,'\t'|'\n'|'\r')) && !value.contains(['\u{fffe}','\u{ffff}']),"Invalid task XML character");
+    Ok(value.replace('&',"&amp;").replace('<',"&lt;").replace('>',"&gt;").replace('"',"&quot;").replace('\'',"&apos;"))
+}
+/// Deterministic timing and XML; the native Task Scheduler parses the
+/// definition before registration. No external programs are involved.
+fn definition(schedule:&Schedule,exe:&Path,user:&str,now:NaiveDateTime)->Result<String>{
+    let args=xml_text(&schedule.arguments()?)?;
+    let exe_text=xml_text(exe.to_str().context("Invalid scheduler executable path")?)?;
+    let directory=xml_text(exe.parent().context("Invalid scheduler directory")?.to_str().context("Invalid scheduler directory encoding")?)?;
+    let user=xml_text(user)?;
+    ensure!(!user.is_empty(),"Missing scheduler user");
+    let (description,limit,trigger)=match schedule{
+        Schedule::Mrs{hours}=>{
+            let mut start=if *hours==24{calendar_date(now,3,20)?}else{calendar_date(now,now.hour(),32)?};
+            if start<=now{start=start.checked_add_signed(if *hours==24{Duration::days(1)}else{Duration::hours(1)}).context("Invalid next MRS start")?;}
+            // Repetition without Duration repeats indefinitely, including across midnight.
+            ("Compile private local MRS using VPN Network Toolkit","PT45M",format!(
+                "<TimeTrigger><Repetition><Interval>{}</Interval></Repetition><StartBoundary>{}</StartBoundary><Enabled>true</Enabled></TimeTrigger>",
+                duration_hours(*hours),boundary(start)))
+        }
+        Schedule::Warp{mode,time,interval_days,..}=>{
+            let start=format!("{:04}-{:02}-{:02}T{time}:00",now.year(),now.month(),now.day());
+            let calendar=match mode{
+                WarpMode::Monthly=>"<ScheduleByMonth><DaysOfMonth><Day>5</Day><Day>10</Day><Day>15</Day><Day>20</Day><Day>25</Day><Day>30</Day></DaysOfMonth><Months><January/><February/><March/><April/><May/><June/><July/><August/><September/><October/><November/><December/></Months></ScheduleByMonth>".into(),
+                WarpMode::Daily=>"<ScheduleByDay><DaysInterval>1</DaysInterval></ScheduleByDay>".into(),
+                WarpMode::Interval=>format!("<ScheduleByDay><DaysInterval>{interval_days}</DaysInterval></ScheduleByDay>"),
+            };
+            ("Update WARP WireGuard provider using VPN-Network-Toolkit.exe","PT15M",format!("<CalendarTrigger><StartBoundary>{start}</StartBoundary><Enabled>true</Enabled>{calendar}</CalendarTrigger>"))
+        }
+    };
+    Ok(format!(r#"<Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
+<RegistrationInfo><Description>{description}</Description></RegistrationInfo>
+<Triggers>{trigger}</Triggers>
+<Principals><Principal id="Author"><UserId>{user}</UserId><LogonType>InteractiveToken</LogonType><RunLevel>LeastPrivilege</RunLevel></Principal></Principals>
+<Settings><MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy><DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries><StopIfGoingOnBatteries>false</StopIfGoingOnBatteries><StartWhenAvailable>true</StartWhenAvailable><Enabled>true</Enabled><ExecutionTimeLimit>{limit}</ExecutionTimeLimit></Settings>
+<Actions Context="Author"><Exec><Command>{exe_text}</Command><Arguments>{args}</Arguments><WorkingDirectory>{directory}</WorkingDirectory></Exec></Actions>
+</Task>"#))
 }
 
 pub fn scheduler_executable()->Result<PathBuf>{
     Ok(logging::local_data_root()?.join("scheduler").join("VPN-Network-Toolkit.exe"))
 }
-
-fn invoke(task:Task,operation:&str,mut parameters:Vec<(OsString,OsString)>)->Result<String>{
-    parameters.extend([
-        var("TOOLKIT_TASK_NAME",task.name()),
-        var("TOOLKIT_TASK_OPERATION",operation),
-        var("TOOLKIT_TASK_SOURCE",std::env::current_exe()?),
-        var("TOOLKIT_TASK_EXE",scheduler_executable()?),
-    ]);
-    powershell::run(&task.script(),&parameters,Duration::from_secs(120))
-}
-
-/// Install or replace the selected task, updating the shared executable.
-/// The caller must use the complete packaged toolkit, not a development test binary.
+#[cfg(windows)]
+mod native;
 pub fn install(schedule:&Schedule)->Result<String>{
-    let parameters=schedule.parameters()?;
-    // The running portable artifact can have any filename. The installed
-    // scheduler copy retains the stable name, and SHA256 is checked by COM adapter.
+    schedule.arguments()?;
     ensure!(cfg!(feature="gui") && !cfg!(debug_assertions),"請使用 Actions 提供的完整 Toolkit EXE 安裝排程（非 Debug/Core 測試版本）。");
-    let expected=scheduler_executable()?;
-    let source=std::env::current_exe()?;
-    let report=invoke(schedule.task(),"install",parameters)?;
-    #[derive(Deserialize)]
-    struct Installed{path:PathBuf,sha256:String,updated:bool}
-    let installed:Installed=serde_json::from_str(&report).context("排程已返回，但無法核對安裝結果")?;
-    ensure!(dunce::canonicalize(&installed.path)?==dunce::canonicalize(&expected)?,"排程安裝位置不符");
-    let source_hash=crate::mrs::provenance::file_digest(&source)?;
-    let target_hash=crate::mrs::provenance::file_digest(&expected)?;
-    ensure!(source_hash==target_hash && target_hash.eq_ignore_ascii_case(&installed.sha256),"排程 EXE 未更新：SHA256 不符");
-    Ok(format!("{}\n{}\nSHA256: {}",if installed.updated{"排程已安裝／更新，EXE 已替換"}else{"排程已安裝／更新，EXE 內容相同"},expected.display(),target_hash))
+    #[cfg(windows)]
+    {native::install(schedule)}
+    #[cfg(not(windows))]
+    {let _=schedule;anyhow::bail!("工作排程器僅支援 Windows")}
 }
-
 pub fn remove(task:Task)->Result<String>{
-    invoke(task,"remove",Vec::new())
+    #[cfg(windows)]
+    {native::remove(task)}
+    #[cfg(not(windows))]
+    {let _=task;anyhow::bail!("工作排程器僅支援 Windows")}
 }
-
 #[derive(Debug,Serialize,Deserialize)]
 pub struct TaskStatus{
     pub name:String,
@@ -126,21 +130,25 @@ pub struct TaskStatus{
     #[serde(default)] pub executable_matches:Option<bool>,
 }
 pub fn status()->Result<Vec<TaskStatus>>{
-    let result=invoke(Task::Mrs,"status",Vec::new())?;
-    let mut rows:Vec<TaskStatus>=serde_json::from_str(&result).context("Invalid Task Scheduler response")?;
-    let source_hash=crate::mrs::provenance::file_digest(&std::env::current_exe()?)?;
-    let expected=scheduler_executable()?;
-    let expected_canonical=dunce::canonicalize(&expected).ok();
-    for row in &mut rows{
-        if row.installed{
-            row.executable_matches=Some(row.action_path.as_deref().is_some_and(|path|{
-                let path=std::path::Path::new(path);
-                expected_canonical.as_ref().is_some_and(|expected|dunce::canonicalize(path).is_ok_and(|actual|&actual==expected))
+    #[cfg(windows)]
+    {
+        let mut rows=native::status()?;
+        let source_hash=crate::mrs::provenance::file_digest(&std::env::current_exe()?)?;
+        let expected=scheduler_executable()?;
+        let expected_canonical=dunce::canonicalize(&expected).ok();
+        for row in &mut rows{
+            if row.installed{
+                row.executable_matches=Some(row.action_path.as_deref().is_some_and(|path|{
+                    let path=Path::new(path);
+                    expected_canonical.as_ref().is_some_and(|expected|dunce::canonicalize(path).is_ok_and(|actual|&actual==expected))
                     && crate::mrs::provenance::file_digest(path).is_ok_and(|hash|hash==source_hash)
-            }));
+                }));
+            }
         }
+        Ok(rows)
     }
-    Ok(rows)
+    #[cfg(not(windows))]
+    {anyhow::bail!("工作排程器僅支援 Windows")}
 }
 
 #[cfg(test)]
@@ -150,61 +158,24 @@ mod tests{
     fn task_contract_and_validation()->Result<()>{
         assert_eq!(Task::Mrs.name(),"Clash Local MRS Refresh");
         assert_eq!(Task::Warp.name(),"Clash WARP Refresh");
-        assert!(Schedule::Mrs{hours:0}.parameters().is_err());
-        assert!(Schedule::Mrs{hours:745}.parameters().is_err());
-        let p=Schedule::Mrs{hours:7}.parameters()?;
-        assert!(p.contains(&var("TOOLKIT_TASK_ARGUMENTS","--mrs")));
+        assert!(Schedule::Mrs{hours:0}.arguments().is_err());
+        assert!(Schedule::Mrs{hours:745}.arguments().is_err());
+        assert_eq!(Schedule::Mrs{hours:7}.arguments()?,"--mrs");
         let warp=Schedule::Warp{out_dir:PathBuf::from(r"C:\My Folder\"),mode:WarpMode::Interval,time:"03:00".into(),interval_days:9};
-        assert!(warp.parameters()?.contains(&var("TOOLKIT_TASK_ARGUMENTS",r#"--warp --out-dir "C:\My Folder\\""#)));
+        assert_eq!(warp.arguments()?,r#"--warp --out-dir "C:\My Folder\\""#);
         for value in ["24:00","01:60","1:00","界:00"]{assert!(!valid_clock(value));}
         assert!(valid_clock("23:59"));
-        for task in [Task::Mrs,Task::Warp]{
-            let script=task.script();
-            for required in ["Clash Local MRS Refresh","Clash WARP Refresh","scheduler.lock","GetInstances(0)","Get-ToolkitSha256","RegisterTaskDefinition","$env:TOOLKIT_TASK_ARGUMENTS","$tasks[$taskName].Enabled = $enabled[$taskName]"]{
-                assert!(script.contains(required),"{required}");
-            }
-        }
-        assert!(Task::Mrs.script().contains("AddMinutes(32)"));
-        assert!(Task::Mrs.script().contains("AddMinutes(20)"));
-        assert!(Task::Warp.script().contains("@(5,10,15,20,25,30)"));
-        Ok(())
-    }
-    #[cfg(windows)]
-    #[test]
-    fn actual_executable_replacement_and_idempotence()->Result<()>{
-        let d=tempfile::tempdir()?;
-        let source=d.path().join("renamed download.exe");
-        let target=d.path().join("scheduler").join("VPN-Network-Toolkit.exe");
-        std::fs::create_dir_all(target.parent().unwrap())?;
-        std::fs::write(&source,b"new native toolkit")?;
-        std::fs::write(&target,b"old python toolkit")?;
-        let script=format!(r#"$ErrorActionPreference='Stop'
-$PSModuleAutoLoadingPreference='None'
-$source=$env:TOOLKIT_TEST_SOURCE
-$exe=$env:TOOLKIT_TEST_TARGET
-$directory=[IO.Path]::GetDirectoryName($exe)
-$stage=$null; $backup=$null; $changed=$false
-{EXECUTABLE}
-if ($backup) {{ [IO.File]::Delete($backup) }}
-if ($same) {{ 'same' }} else {{ 'updated' }}"#);
-        let vars=[var("TOOLKIT_TEST_SOURCE",&source),var("TOOLKIT_TEST_TARGET",&target)];
-        assert_eq!(powershell::run(&script,&vars,Duration::from_secs(30))?,"updated");
-        assert_eq!(std::fs::read(&target)?,std::fs::read(&source)?);
-        assert_eq!(powershell::run(&script,&vars,Duration::from_secs(30))?,"same");
-        assert_eq!(std::fs::read_dir(target.parent().unwrap())?.count(),1);
-        Ok(())
-    }
-    #[cfg(windows)]
-    #[test]
-    fn powershell_syntax_without_task_mutation()->Result<()>{
-        let parser=r#"$tokens=$null; $errors=$null
-[void][System.Management.Automation.Language.Parser]::ParseInput($env:TOOLKIT_TEST_SCRIPT,[ref]$tokens,[ref]$errors)
-if ($errors.Count -gt 0) { throw ($errors | Out-String) }
-'OK'"#;
-        for task in [Task::Mrs,Task::Warp]{
-            let out=powershell::run(parser,&[var("TOOLKIT_TEST_SCRIPT",task.script())],Duration::from_secs(30))?;
-            assert_eq!(out,"OK");
-        }
+        let now=chrono::NaiveDate::from_ymd_opt(2026,12,18).unwrap().and_hms_opt(23,33,0).unwrap();
+        let path=Path::new("/user/toolkit & scheduler/Toolkit.exe");
+        let mrs=definition(&Schedule::Mrs{hours:7},path,"TEST\\User",now)?;
+        assert!(mrs.contains("2026-12-19T00:32:00")&&mrs.contains("<Interval>PT7H</Interval>")&&!mrs.contains("<Duration>"));
+        let daily=definition(&Schedule::Mrs{hours:24},path,"TEST\\User",now)?;
+        assert!(daily.contains("2026-12-19T03:20:00")&&daily.contains("<Interval>P1D</Interval>"));
+        assert!(mrs.contains("toolkit &amp; scheduler")&&mrs.contains("InteractiveToken")&&mrs.contains("LeastPrivilege"));
+        let monthly=Schedule::Warp{out_dir:PathBuf::from("/output"),mode:WarpMode::Monthly,time:"03:00".into(),interval_days:1};
+        let monthly=definition(&monthly,path,"TEST\\User",now)?;
+        for day in [5,10,15,20,25,30]{assert!(monthly.contains(&format!("<Day>{day}</Day>")));}
+        assert!(monthly.contains("2026-12-18T03:00:00"));
         Ok(())
     }
 }

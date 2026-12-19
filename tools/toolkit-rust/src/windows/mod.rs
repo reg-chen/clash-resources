@@ -1,5 +1,8 @@
 //! Shared Windows OS adapters.
-pub mod powershell;
+#[cfg(windows)]
+pub(crate) mod native;
+#[cfg(windows)]
+pub(crate) mod registry;
 pub mod elevation;
 pub mod safe_paths;
 pub mod uwp;

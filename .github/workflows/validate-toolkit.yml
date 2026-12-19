@@ -1,0 +1,76 @@
+name: Validate Toolkit
+
+on:
+  push:
+    branches-ignore: [main]
+    paths:
+      - "tools/toolkit-rust/**"
+      - "tools/third-party-mrs-sources.json"
+      - "rules/*/custom.txt"
+      - ".github/workflows/validate-toolkit.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: toolkit-validation-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  validate-windows:
+    # main already validates on push through Build Tools. Manual validation
+    # is allowed for every branch, and never publishes or deletes artifacts.
+    runs-on: windows-latest
+    timeout-minutes: 25
+    env:
+      CARGO_INCREMENTAL: 0
+      CARGO_PROFILE_DEV_DEBUG: 0
+      CARGO_PROFILE_TEST_DEBUG: 0
+    defaults:
+      run:
+        working-directory: tools/toolkit-rust
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          sparse-checkout: |
+            tools/toolkit-rust
+            tools/third-party-mrs-sources.json
+            rules/security/custom.txt
+            rules/privacy/custom.txt
+            rules/ads/custom.txt
+          sparse-checkout-cone-mode: false
+      - name: Confirm no runtime scripts
+        shell: pwsh
+        run: |
+          if (Get-ChildItem src -Filter '*.ps1' -Recurse) {
+            throw 'Runtime PowerShell script remains'
+          }
+          if (Get-ChildItem src -Filter '*.rs' -Recurse | Select-String -Pattern 'powershell::run|certutil\.exe|CheckNetIsolation\.exe|-EncodedCommand') {
+            throw 'Runtime shell adapter remains'
+          }
+      - name: Generate application icon
+        shell: pwsh
+        run: ./scripts/build-icon.ps1
+      - name: Resolve build inputs
+        run: |
+          rustc --version
+          cargo generate-lockfile
+      - name: Build and test core
+        run: cargo test --all-targets --locked
+      - name: Check frontend syntax
+        shell: pwsh
+        run: |
+          Get-ChildItem ui/*.js | ForEach-Object { node --check $_.FullName; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE } }
+      - name: Build and test GUI-enabled toolkit
+        run: cargo test --features gui --all-targets --locked
+      - name: Generate dependency and license audit
+        shell: pwsh
+        run: |
+          ./scripts/collect-licenses.ps1
+          "TOOLKIT_LICENSE_FILE=$(Resolve-Path target/audit/THIRD_PARTY_LICENSES.txt)" >> $env:GITHUB_ENV
+      - name: Build release for link validation
+        run: cargo build --release --features gui --locked
+      - name: Verify embedded icon
+        shell: pwsh
+        run: ./scripts/verify-icon.ps1 -Executable target/release/VPN-Network-Toolkit.exe

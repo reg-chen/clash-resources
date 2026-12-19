@@ -25,10 +25,9 @@ pub use win::*;
 #[cfg(windows)]
 mod win{
     use super::*;
-    use crate::windows::powershell;
+    use crate::windows::registry::Key;
     use super::super::{Identity,valid_sid};
-    use serde_json::Value;
-    use std::{collections::BTreeMap,ffi::c_void,io,ptr::null_mut,time::Duration};
+    use std::{collections::BTreeMap,ffi::c_void,io,ptr::null_mut};
     type Handle=*mut c_void;
     #[repr(C)]struct SidAttr{sid:*mut c_void,attributes:u32}
     #[repr(C)]struct SidCollection{count:u32,entries:*mut SidAttr}
@@ -36,6 +35,7 @@ mod win{
     #[repr(C)]struct Container{sid:*mut c_void,user_sid:*mut c_void,name:*const u16,display_name:*const u16,description:*const u16,capabilities:SidCollection,binaries:BinaryCollection,working_directory:*const u16,package_full_name:*const u16}
     // FirewallAPI exposes these functions through DLL exports rather than
     // a required SDK import library. Restrict loading to the system directory.
+    type SetConfig=unsafe extern "system" fn(u32,*mut SidAttr)->u32;
     type GetConfig=unsafe extern "system" fn(*mut u32,*mut *mut SidAttr)->u32;
     type EnumContainers=unsafe extern "system" fn(u32,*mut u32,*mut *mut Container)->u32;
     type FreeContainers=unsafe extern "system" fn(*mut Container)->u32;
@@ -50,6 +50,7 @@ mod win{
     struct FirewallApi{
         _module:Module,
         get_config:GetConfig,
+        set_config:SetConfig,
         enumerate:EnumContainers,
         free:FreeContainers,
     }
@@ -64,13 +65,15 @@ mod win{
                 unsafe{GetProcAddress(module.0,name.as_ptr())}.ok_or_else(||io::Error::last_os_error().into())
             };
             let get_config=unsafe{std::mem::transmute::<_,GetConfig>(symbol(b"NetworkIsolationGetAppContainerConfig\0")?)};
+            let set_config=unsafe{std::mem::transmute::<_,SetConfig>(symbol(b"NetworkIsolationSetAppContainerConfig\0")?)};
             let enumerate=unsafe{std::mem::transmute::<_,EnumContainers>(symbol(b"NetworkIsolationEnumAppContainers\0")?)};
             let free=unsafe{std::mem::transmute::<_,FreeContainers>(symbol(b"NetworkIsolationFreeAppContainers\0")?)};
-            Ok(Self{_module:module,get_config,enumerate,free})
+            Ok(Self{_module:module,get_config,set_config,enumerate,free})
         }
     }
     #[link(name="advapi32")]
     extern "system"{
+        fn ConvertStringSidToSidW(text:*const u16,sid:*mut *mut c_void)->i32;
         fn ConvertSidToStringSidW(sid:*mut c_void,text:*mut *mut u16)->i32;
         fn FreeSid(sid:*mut c_void)->*mut c_void;
         fn OpenProcessToken(process:Handle,access:u32,token:*mut Handle)->i32;
@@ -118,19 +121,30 @@ mod win{
             HeapFree(heap,0,self.entries.cast());
         }
     }}}
+    impl Config{
+        fn read(api:&FirewallApi)->Result<Self>{
+            let mut config=Config{count:0,entries:null_mut()};
+            unsafe{status((api.get_config)(&mut config.count,&mut config.entries))?;}
+            ensure!(config.count<=10_000,"Loopback exemption count too large");
+            ensure!(config.count==0||!config.entries.is_null(),"Invalid Loopback allocation");
+            Ok(config)
+        }
+        fn rows(&self)->Result<Vec<(String,SidAttr)>>{
+            let mut result=Vec::new();
+            let mut unique=BTreeSet::new();
+            for i in 0..self.count as usize{
+                let row=unsafe{&*self.entries.add(i)};
+                let sid=sid_string(row.sid)?;
+                ensure!(valid_sid(&sid) && unique.insert(sid.clone()),"Invalid or duplicate AppContainer SID");
+                result.push((sid,SidAttr{sid:row.sid,attributes:row.attributes}));
+            }
+            Ok(result)
+        }
+    }
     pub fn enabled()->Result<BTreeSet<String>>{
         let api=FirewallApi::load()?;
-        let mut config=Config{count:0,entries:null_mut()};
-        unsafe{status((api.get_config)(&mut config.count,&mut config.entries))?;}
-        ensure!(config.count<=10_000,"Loopback exemption count too large");
-        ensure!(config.count==0||!config.entries.is_null(),"Invalid Loopback allocation");
-        let mut result=BTreeSet::new();
-        for i in 0..config.count as usize{
-            let sid=sid_string(unsafe{(*config.entries.add(i)).sid})?;
-            ensure!(valid_sid(&sid),"Invalid AppContainer SID");
-            result.insert(sid);
-        }
-        Ok(result)
+        let config=Config::read(&api)?;
+        Ok(config.rows()?.into_iter().map(|(sid,_)|sid).collect())
     }
     struct Containers<'a>(*mut Container,&'a FirewallApi);
     impl Drop for Containers<'_>{fn drop(&mut self){if !self.0.is_null(){unsafe{(self.1.free)(self.0);}}}}
@@ -171,15 +185,55 @@ mod win{
     }
     pub fn installed()->Result<Vec<Installed>>{Ok(collect(false)?.0)}
     pub fn inventory()->Result<(Vec<Installed>,Vec<Installed>,Option<String>)>{collect(true)}
+    fn package_pairs()->Result<Vec<(String,String)>>{
+        // A dedicated WinRT apartment avoids inheriting a Tauri worker's COM mode.
+        std::thread::spawn(||->Result<Vec<(String,String)>>{
+            use windows::{
+                core::HSTRING,
+                Management::Deployment::{PackageManager,PackageTypes},
+                Win32::System::WinRT::{RoInitialize,RoUninitialize,RO_INIT_MULTITHREADED},
+            };
+            struct Runtime;
+            impl Drop for Runtime{fn drop(&mut self){unsafe{RoUninitialize();}}}
+            unsafe{RoInitialize(RO_INIT_MULTITHREADED)?;}
+            let _runtime=Runtime;
+            let manager=PackageManager::new()?;
+            // Match Get-AppxPackage's current-user Main and Framework defaults.
+            let packages=manager.FindPackagesByUserSecurityIdWithPackageTypes(&HSTRING::new(),PackageTypes::Main|PackageTypes::Framework)?;
+            let mut result=Vec::new();
+            let iterator=packages.First()?;
+            while iterator.HasCurrent()?{
+                ensure!(result.len()<100_000,"App package inventory too large");
+                let id=iterator.Current()?.Id()?;
+                result.push((id.FullName()?.to_string(),id.FamilyName()?.to_string()));
+                iterator.MoveNext()?;
+            }
+            Ok(result)
+        }).join().map_err(|_|anyhow::anyhow!("Package inventory thread failed"))?
+    }
+    fn registry_labels()->Result<Vec<(String,String,String)>>{
+        use windows_sys::Win32::System::Registry::{HKEY_CURRENT_USER,KEY_ENUMERATE_SUB_KEYS,KEY_QUERY_VALUE};
+        let Some(root)=Key::open(HKEY_CURRENT_USER,
+            r"Software\Classes\Local Settings\Software\Microsoft\Windows\CurrentVersion\AppContainer\Mappings",
+            KEY_ENUMERATE_SUB_KEYS)? else{return Ok(Vec::new());};
+        let read=|key:&Key,name:&str|->String{
+            key.string(name).ok().flatten().map(|(s,_)|s).filter(|s|s.encode_utf16().count()<=2048).unwrap_or_default()
+        };
+        let mut rows=Vec::new();
+        for sid in root.subkeys()?{
+            if !valid_sid(&sid){continue;}
+            if let Some(key)=root.subkey(&sid,KEY_QUERY_VALUE)?{
+                rows.push((sid,read(&key,"Moniker"),read(&key,"DisplayName")));
+            }
+        }
+        Ok(rows)
+    }
     fn collect(include_labels:bool)->Result<(Vec<Installed>,Vec<Installed>,Option<String>)>{
-        let raw=powershell::run(r#"$ErrorActionPreference='Stop'
-ConvertTo-Json -InputObject @(Get-AppxPackage -ErrorAction Stop | Select-Object PackageFullName,PackageFamilyName) -Compress"#,&[],Duration::from_secs(60))?;
-        let packages:Vec<Value>=serde_json::from_str(&raw)?;
         let mut full=BTreeMap::new();let mut families=BTreeMap::new();
-        for p in packages{
-            if let Some(family)=p["PackageFamilyName"].as_str().filter(|s|!s.is_empty()){
-                families.insert(family.to_ascii_lowercase(),family.to_owned());
-                if let Some(name)=p["PackageFullName"].as_str(){full.insert(name.to_ascii_lowercase(),family.to_owned());}
+        for (name,family) in package_pairs()?{
+            if !family.is_empty(){
+                families.insert(family.to_ascii_lowercase(),family.clone());
+                if !name.is_empty(){full.insert(name.to_ascii_lowercase(),family);}
             }
         }
         let mut derived:BTreeMap<String,Option<String>>=BTreeMap::new();
@@ -223,28 +277,11 @@ ConvertTo-Json -InputObject @(Get-AppxPackage -ErrorAction Stop | Select-Object 
                     if id.app_container_name.is_empty(){id.app_container_name=family;}
                 }
             }
-            let registry=(||->Result<Vec<Value>>{
-                let raw=powershell::run(r#"$ErrorActionPreference='Stop'
-$root='HKCU:\Software\Classes\Local Settings\Software\Microsoft\Windows\CurrentVersion\AppContainer\Mappings'
-$rows=@()
-if (Test-Path -LiteralPath $root) {
-  $rows=@(Get-ChildItem -LiteralPath $root -ErrorAction Stop | ForEach-Object {
-    if ($_.PSChildName -match '^S-1-15-(2|7)-[0-9-]+$') {
-      $moniker=$_.GetValue('Moniker',$null,[Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames)
-      $display=$_.GetValue('DisplayName',$null,[Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames)
-      [PSCustomObject]@{SID=$_.PSChildName;Moniker=if($moniker -is [string] -and $moniker.Length -le 2048){$moniker}else{''};DisplayName=if($display -is [string] -and $display.Length -le 2048){$display}else{''}}
-    }
-  })
-}
-ConvertTo-Json -InputObject $rows -Compress"#,&[],Duration::from_secs(30))?;
-                Ok(serde_json::from_str(&raw)?)
-            })();
-            match registry{
-                Ok(rows)=>for row in rows{
-                    let Some(sid)=row["SID"].as_str().filter(|s|valid_sid(s)) else{continue;};
+            match registry_labels(){
+                Ok(rows)=>for (sid,moniker,display) in rows{
                     let id=labels.entry(sid.to_ascii_uppercase()).or_default();
-                    if id.app_container_name.is_empty(){id.app_container_name=plain_name(row["Moniker"].as_str().unwrap_or_default());}
-                    if id.display_name.is_empty(){id.display_name=plain_name(row["DisplayName"].as_str().unwrap_or_default());}
+                    if id.app_container_name.is_empty(){id.app_container_name=plain_name(&moniker);}
+                    if id.display_name.is_empty(){id.display_name=plain_name(&display);}
                 },
                 Err(e)=>warning=Some(format!("AppContainer Registry 身分補充失敗：{e}"))
             }
@@ -274,22 +311,58 @@ ConvertTo-Json -InputObject $rows -Compress"#,&[],Duration::from_secs(30))?;
         let process=unsafe{OpenProcess(0x1000,0,pid)};ensure!(!process.is_null(),"無法讀取 Windows Shell 程序");
         let process=Owned(process);Ok(context(process.0)?.0==user_context()?.0)
     }
-    pub fn add(sid:&str)->Result<()>{
-        ensure!(valid_sid(sid),"Invalid AppContainer SID");
-        let vars=[("TOOLKIT_UWP_SID".into(),sid.into())];
-        powershell::run(r#"$ErrorActionPreference='Stop'
-& (Join-Path $env:SystemRoot 'System32\CheckNetIsolation.exe') LoopbackExempt -a ('-p='+$env:TOOLKIT_UWP_SID)
-exit $LASTEXITCODE"#,&vars,Duration::from_secs(30))?;
+    struct ParsedSid(*mut c_void);
+    impl Drop for ParsedSid{fn drop(&mut self){if !self.0.is_null(){unsafe{LocalFree(self.0);}}}}
+    fn update(sid:&str,add:bool)->Result<()>{
+        use fs2::FileExt;
+        use std::fs::{self,OpenOptions};
+        ensure!(valid_sid(sid) && sid.len()<=184,"Invalid AppContainer SID");
+        ensure!(elevated()? && login_matches()?,"Loopback 變更需要目前登入帳號的管理員授權");
+        let sid=sid.to_ascii_uppercase();
+        let root=crate::logging::local_data_root()?;
+        fs::create_dir_all(&root)?;
+        let lock=OpenOptions::new().create(true).truncate(false).read(true).write(true).open(root.join("uwp-loopback.lock"))?;
+        FileExt::try_lock_exclusive(&lock).context("其他 Toolkit Loopback 操作正在執行")?;
+        let api=FirewallApi::load()?;
+        // SetAppContainerConfig replaces the entire list. Preserve every other
+        // SID and its original attributes, and keep their allocations alive.
+        let current=Config::read(&api)?;
+        let mut rows=current.rows()?;
+        let before:BTreeMap<_,_>=rows.iter().map(|(name,row)|(name.clone(),row.attributes)).collect();
+        let mut expected=before.clone();
+        if expected.contains_key(&sid)==add{return Ok(());}
+        let mut parsed=ParsedSid(null_mut());
+        if add{
+            let text:Vec<u16>=sid.encode_utf16().chain(Some(0)).collect();
+            unsafe{win(ConvertStringSidToSidW(text.as_ptr(),&mut parsed.0))?;}
+            ensure!(!parsed.0.is_null(),"Invalid AppContainer SID conversion");
+            expected.insert(sid.clone(),0);
+            rows.push((sid.clone(),SidAttr{sid:parsed.0,attributes:0}));
+        }else{
+            expected.remove(&sid);
+            rows.retain(|(name,_)|name!=&sid);
+        }
+        ensure!(rows.len()<=10_000,"Loopback exemption count too large");
+        let mut entries:Vec<_>=rows.into_iter().map(|(_,row)|row).collect();
+        let entries_ptr=if entries.is_empty(){null_mut()}else{entries.as_mut_ptr()};
+        let latest:BTreeMap<_,_>=Config::read(&api)?.rows()?.into_iter()
+            .map(|(name,row)|(name,row.attributes)).collect();
+        ensure!(latest==before,"Loopback 豁免在寫入前已被其他程式修改，未寫入");
+        unsafe{status((api.set_config)(entries.len() as u32,entries_ptr))?;}
+        let mut verified:BTreeMap<_,_>=Config::read(&api)?.rows()?.into_iter()
+            .map(|(name,row)|(name,row.attributes)).collect();
+        // The API may normalize attributes of a newly added SID; all existing
+        // unrelated entries must retain both their identity and attributes.
+        if add{
+            ensure!(verified.remove(&sid).is_some(),"Windows 未保留新增的 Loopback 豁免");
+            expected.remove(&sid);
+        }
+        ensure!(verified==expected,"Loopback 豁免回讀不符；可能有其他程式同時修改");
+        // Do not retry or overwrite another program's concurrent change.
         Ok(())
     }
-    pub fn remove(sid:&str)->Result<()>{
-        ensure!(valid_sid(sid),"Invalid AppContainer SID");
-        let vars=[("TOOLKIT_UWP_SID".into(),sid.into())];
-        powershell::run(r#"$ErrorActionPreference='Stop'
-& (Join-Path $env:SystemRoot 'System32\CheckNetIsolation.exe') LoopbackExempt -d ('-p='+$env:TOOLKIT_UWP_SID)
-exit $LASTEXITCODE"#,&vars,Duration::from_secs(30))?;
-        Ok(())
-    }
+    pub fn add(sid:&str)->Result<()>{update(sid,true)}
+    pub fn remove(sid:&str)->Result<()>{update(sid,false)}
     #[cfg(test)]
     #[test]
     fn indirect_resources_are_package_scoped(){
@@ -299,6 +372,13 @@ exit $LASTEXITCODE"#,&vars,Duration::from_secs(30))?;
         assert!(!package_resource(r"@\\server\share\evil.dll,-1",package));
         assert!(!package_resource(r"@{Example_1.0.0.0_x64__publisher? ms-resource://Example/\Name}",package));
         assert_eq!(plain_name("@evil.dll,-1"),"");
+    }
+    #[cfg(test)]
+    #[test]
+    fn winrt_current_user_inventory_is_read_only()->Result<()>{
+        let packages=package_pairs()?;
+        assert!(packages.iter().all(|(full,family)|!full.is_empty()&&!family.is_empty()));
+        Ok(())
     }
     #[cfg(test)]
     #[test]

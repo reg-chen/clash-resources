@@ -1,9 +1,10 @@
 //! Local loopback DoH certificate management. Trust installation is explicit.
 mod certificates;
+#[cfg(windows)]
+mod trust;
 pub use certificates::{generate_certificates,CertificateFiles};
 use anyhow::{ensure,Context,Result};
-use std::{net::IpAddr,path::{Path,PathBuf},time::Duration};
-use crate::windows::powershell;
+use std::{net::IpAddr,path::{Path,PathBuf}};
 
 pub fn normalize_host(value:&str)->Result<String>{
     let text=value.trim();
@@ -46,11 +47,17 @@ pub fn ca_directory()->Result<PathBuf>{
 pub fn trust_ca_for_current_user(root:&Path)->Result<String>{
     // Only trust the public certificate matching the toolkit's validated CA.
     let expected=ca_directory()?.join("root-ca.crt");
-    certificates::verify_trust_candidate(root,&expected)?;
-    let variables=[("TOOLKIT_DOH_CA".into(),root.as_os_str().to_owned())];
-    powershell::run(r#"$ErrorActionPreference='Stop'
-& (Join-Path $env:SystemRoot 'System32\certutil.exe') -user -addstore Root $env:TOOLKIT_DOH_CA
-exit $LASTEXITCODE"#,&variables,Duration::from_secs(30))
+    let der=certificates::verify_trust_candidate(root,&expected)?;
+    #[cfg(not(windows))]
+    {
+        let _=der;
+        anyhow::bail!("Windows 憑證存放區僅支援 Windows")
+    }
+    #[cfg(windows)]
+    {
+        trust::install_current_user(&der)?;
+        Ok("CA 已加入 CurrentUser Root".into())
+    }
 }
 pub fn mihomo_yaml(files:&CertificateFiles)->Result<String>{
     let quote=|p:&Path|->Result<String>{Ok(serde_json::to_string(p.to_str().context("Invalid certificate path")?)?)};

@@ -171,11 +171,12 @@ fn generate_in(root:&Path,ca_dir:&Path,host:&str,now:OffsetDateTime)->Result<Cer
 pub fn generate_certificates(root:&Path,host:&str)->Result<CertificateFiles>{
     generate_in(root,&super::ca_directory()?,host,OffsetDateTime::now_utc())
 }
-pub(super) fn verify_trust_candidate(root:&Path,expected:&Path)->Result<()>{
+pub(super) fn verify_trust_candidate(root:&Path,expected:&Path)->Result<Vec<u8>>{
     let der=parse_pem(&fs::read(root)?)?;
     let expected_der=parse_pem(&fs::read(expected)?)?;
     ensure!(der==expected_der,"拒絕匯入非 Toolkit 本機 CA");
-    verify_ca(&parse_der(&der)?,OffsetDateTime::now_utc())
+    verify_ca(&parse_der(&der)?,OffsetDateTime::now_utc())?;
+    Ok(der)
 }
 #[cfg(test)]
 mod tests{
