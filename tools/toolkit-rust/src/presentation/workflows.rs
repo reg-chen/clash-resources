@@ -11,7 +11,8 @@ fn profile_with(form:&MrsSettings,confirmed_root:Option<&str>,build:bool)->Resul
     let mut profile=settings::load_profile(&settings::profile_path()?)?;
     profile.insert("directory".into(),json!(form.directory.trim()));
     profile.insert("mihomo".into(),json!(form.mihomo.trim()));
-    profile.insert("sources".into(),json!(mrs::source::profile_definitions(&json!(form.sources))?));
+    let saved_sources=profile.get("sources").cloned();
+    profile.insert("sources".into(),json!(super::credential_flows::resolve_sources(&form.sources,saved_sources.as_ref())?));
     ensure!((1..=744).contains(&form.hours),"Invalid MRS hours");
     profile.insert("hours".into(),json!(form.hours));
     if let Some(root)=mrs::local::takeover_required(form.directory.trim())?{
@@ -34,7 +35,7 @@ pub fn initial_state()->Result<Value>{
     }).collect();
     // Source entries carry only opaque DPAPI ciphertext, never decrypted credentials; provider credentials remain native.
     Ok(json!({
-        "mrs":{"directory":profile.get("directory"),"mihomo":profile.get("mihomo"),"sources":profile.get("sources"),"hours":profile.get("hours")},
+        "mrs":{"directory":profile.get("directory"),"mihomo":profile.get("mihomo"),"sources":super::credential_flows::source_views(mrs::source::profile_definitions(profile.get("sources").unwrap_or(&Value::Null))?),"hours":profile.get("hours")},
         "catalog":catalog,
         "provider":config.get("provider"),"providers":providers,
         "theme":settings::theme(&config),

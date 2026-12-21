@@ -6,8 +6,8 @@ use anyhow::Result;
 use serde::Deserialize;
 use serde_json::{json,Map,Value};
 use std::{path::PathBuf,sync::Mutex};
-use tauri::{AppHandle,Emitter,Manager};
-use vpn_network_toolkit_core::{mrs,scheduler,settings,credentials,windows::dialogs};
+use tauri::{AppHandle,Emitter,Manager,WebviewWindow};
+use vpn_network_toolkit_core::{mrs,scheduler,settings,windows::dialogs,presentation::credential_flows};
 use vpn_network_toolkit_core::presentation::workflows::{self,MrsSettings,ScheduleForm};
 static MUTATION:Mutex<()>=Mutex::new(());
 type Reply<T>=std::result::Result<T,String>;
@@ -60,64 +60,46 @@ async fn schedule_status()->Reply<Vec<scheduler::TaskStatus>>{
 async fn pick_path(kind:String,initial:String)->Reply<Option<PathBuf>>{
     blocking(move||dialogs::pick(&kind,&initial)).await
 }
-#[tauri::command]
-async fn controller_settings()->Reply<Value>{
-    blocking(||{
-        let p=settings::load_profile(&settings::profile_path()?)?;
-        let secret=credentials::unprotect_secret(p.get("controller_secret_dpapi").and_then(Value::as_str).unwrap_or(""));
-        let (secret,warning)=match secret{
-            Ok(s)=>(s.to_string(),""),
-            Err(_)=>(String::new(),"Controller Secret 無法解密，請重新輸入。")
-        };
-        Ok(json!({"mrs":settings::notify_mrs(&p),"warp":settings::notify_warp(&p),"url":p.get("controller_url").and_then(Value::as_str).unwrap_or(vpn_network_toolkit_core::controller::DEFAULT_URL),"secret":secret,"warning":warning}))
-    }).await
+fn owner(window:&WebviewWindow)->Reply<isize>{
+    #[cfg(windows)]
+    {window.hwnd().map(|handle|handle.0 as isize).map_err(|e|e.to_string())}
+    #[cfg(not(windows))]
+    {let _=window;Err("原生憑證視窗僅支援 Windows".into())}
 }
+#[tauri::command]
+async fn controller_settings()->Reply<Value>{blocking(credential_flows::controller_state).await}
 #[derive(Deserialize)]
-struct ControllerForm{mrs:bool,warp:bool,url:String,secret:Option<String>}
+#[serde(deny_unknown_fields)]
+struct ControllerForm{mrs:bool,warp:bool,url:String,action:String}
 #[tauri::command]
-async fn save_controller(form:ControllerForm)->Reply<()>{
+async fn save_controller(window:WebviewWindow,form:ControllerForm)->Reply<bool>{
+    let owner=owner(&window)?;
+    blocking(move||credential_flows::save_controller(owner,form.mrs,form.warp,&form.url,&form.action)).await
+}
+#[tauri::command]
+async fn export_settings(window:WebviewWindow,include_accounts:bool,include_controller:bool,include_source_credentials:bool,encrypted:bool)->Reply<bool>{
+    let owner=owner(&window)?;
+    blocking(move||credential_flows::export_backup(owner,include_accounts,include_controller,include_source_credentials,encrypted)).await
+}
+#[tauri::command]
+async fn import_settings(window:WebviewWindow)->Reply<Option<bool>>{
+    let owner=owner(&window)?;
     blocking(move||{
-        let path=settings::profile_path()?;
-        if let Some(secret)=form.secret{
-            let secret=zeroize::Zeroizing::new(secret);
-            settings::save_controller_settings(&path,form.mrs,form.warp,&form.url,&secret)
-        }else{
-            let mut p=settings::load_profile(&path)?;
-            p.insert("notify_controller".into(),json!(form.mrs));
-            p.insert("notify_warp_controller".into(),json!(form.warp));
-            p.insert("controller_url".into(),json!(vpn_network_toolkit_core::controller::normalize_url(&form.url)?));
-            settings::write_json(&path,&p)
-        }
+        let Some(path)=dialogs::pick("json-open","")? else{return Ok(None);};
+        credential_flows::import_backup(owner,&path)
     }).await
 }
 #[tauri::command]
-async fn export_settings(path:PathBuf,include_accounts:bool,include_controller:bool,include_source_credentials:bool,password:Option<String>)->Reply<()>{
-    blocking(move||{
-        let password=password.map(zeroize::Zeroizing::new);
-        vpn_network_toolkit_core::settings_backup::export_settings(&path,include_accounts,include_controller,include_source_credentials,password.as_ref().map(|p|p.as_str()))
-    }).await
-}
-#[tauri::command]
-async fn settings_encrypted(path:PathBuf)->Reply<bool>{
-    blocking(move||vpn_network_toolkit_core::settings_backup::encrypted(&path)).await
-}
-#[tauri::command]
-async fn import_settings(path:PathBuf,password:String)->Reply<bool>{
-    blocking(move||{
-        let password=zeroize::Zeroizing::new(password);
-        vpn_network_toolkit_core::settings_backup::import_settings(&path,&password)
-    }).await
-}
-#[tauri::command]
-async fn protect_source(entry:Map<String,Value>,mode:String,key:String,value:String)->Reply<Map<String,Value>>{
-    blocking(move||{
-        let key=zeroize::Zeroizing::new(key);let value=zeroize::Zeroizing::new(value);
-        vpn_network_toolkit_core::source_auth::edit(entry,&mode,&key,&value)
-    }).await
+async fn protect_source(window:WebviewWindow,entry:Map<String,Value>,mode:String,replace:bool)->Reply<Option<Map<String,Value>>>{
+    let owner=owner(&window)?;
+    blocking(move||credential_flows::edit_source(owner,entry,&mode,replace)).await
 }
 #[tauri::command]
 async fn export_sources(path:PathBuf,sources:Vec<Map<String,Value>>)->Reply<()>{
-    blocking(move||vpn_network_toolkit_core::settings_backup::export_sources(&path,&json!(sources))).await
+    blocking(move||{
+        let rows=credential_flows::resolve_sources(&sources,None)?;
+        vpn_network_toolkit_core::settings_backup::export_sources(&path,&json!(rows))
+    }).await
 }
 #[tauri::command]
 async fn import_sources(path:PathBuf)->Reply<Vec<Map<String,Value>>>{
@@ -128,7 +110,8 @@ async fn import_sources(path:PathBuf)->Reply<Vec<Map<String,Value>>>{
         let sources=vpn_network_toolkit_core::source_auth::restore(&json!(sources),profile.get("sources"),None)?;
         profile.insert("sources".into(),json!(sources));
         settings::write_json(&profile_path,&profile)?;
-        Ok(sources)
+        credential_flows::clear_source_drafts()?;
+        Ok(credential_flows::source_views(sources))
     }).await
 }
 #[tauri::command]
@@ -141,7 +124,7 @@ pub fn run()->Result<()>{
             if let Some(window)=app.get_webview_window("main"){appearance::prepare_window(window);}
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![initial_state,mrs_summary_history,mrs_takeover,save_mrs,build_mrs,schedule_install,schedule_remove,schedule_status,provider::generate_provider,provider::save_provider,provider::load_accounts,provider::forget_account,export_settings,settings_encrypted,import_settings,protect_source,export_sources,import_sources,pick_path,controller_settings,save_controller,system::doh_preview,system::doh_generate,system::doh_trust,system::uwp_backup,system::uwp_cache_status,system::uwp_refresh,system::uwp_preview,system::uwp_restore,system::uwp_compare,system::uwp_remove_cache,system::uwp_remove_current,appearance::log_layout,appearance::apply_theme,appearance::save_theme,appearance::reveal_window,license_notices])
+        .invoke_handler(tauri::generate_handler![initial_state,mrs_summary_history,mrs_takeover,save_mrs,build_mrs,schedule_install,schedule_remove,schedule_status,provider::generate_provider,provider::save_provider,provider::account_status,provider::edit_account,provider::forget_account,export_settings,import_settings,protect_source,export_sources,import_sources,pick_path,controller_settings,save_controller,system::doh_preview,system::doh_generate,system::doh_trust,system::uwp_backup,system::uwp_cache_status,system::uwp_refresh,system::uwp_preview,system::uwp_restore,system::uwp_compare,system::uwp_remove_cache,system::uwp_remove_current,appearance::log_layout,appearance::apply_theme,appearance::save_theme,appearance::reveal_window,license_notices])
         .on_window_event(|window,event|{
             if let tauri::WindowEvent::ThemeChanged(theme)=event{
                 if let Some(webview)=window.get_webview_window(window.label()){

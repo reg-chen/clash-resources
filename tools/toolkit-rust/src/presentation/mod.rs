@@ -2,3 +2,4 @@
 pub mod log_layout;
 pub mod uwp;
 pub mod workflows;
+pub mod credential_flows;

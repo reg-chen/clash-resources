@@ -168,7 +168,14 @@ pub fn import_settings(path:&Path,password:&str)->Result<bool>{
     }
     if let Some(secret)=payload.get("controller_secret"){
         p.insert("controller_secret_dpapi".into(),json!(credentials::protect_secret(secret.as_str().context("Invalid Controller Secret")?)?));
-    }else if let Some(v)=old_profile.get("controller_secret_dpapi"){p.insert("controller_secret_dpapi".into(),v.clone());}
+    }else if let Some(v)=old_profile.get("controller_secret_dpapi"){
+        let endpoint=|profile:&Map<String,Value>|controller::normalize_url(
+            profile.get("controller_url").and_then(Value::as_str).unwrap_or(controller::DEFAULT_URL)
+        );
+        if endpoint(&p).ok().zip(endpoint(&old_profile).ok()).is_some_and(|(new,old)|new==old){
+            p.insert("controller_secret_dpapi".into(),v.clone());
+        }
+    }
     let accounts=payload.get("accounts").map(|v|v.as_object().context("Invalid accounts")).transpose()?;
     if let Some(a)=accounts{ensure!(a.keys().all(|k|matches!(k.as_str(),"pia"|"surfshark")),"Unknown account provider");}
     for name in ["pia","surfshark"]{

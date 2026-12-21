@@ -27,3 +27,13 @@ UWP Loopback 以完整 Schema 3 JSON 暫存於 settings.json 的 `uwp_backup` �
 
 `src/gui` 仍處理 Tauri IPC、執行鎖、事件與實際視窗操作；
 `ui/` 仍處理 DOM、使用者互動和視窗繪製時序。CLI、備份格式與提權流程不經過這一層。
+
+### 憑證不經 WebView
+
+VPN 帳密、Controller Secret、來源憑證和備份密碼由 Windows 原生視窗輸入。
+主畫面可開啟原生流程，只收到是否已設定、是否完成等狀態。儲存的憑證仍按原格式使用 DPAPI；
+未記憶的 VPN 帳密留在本次 Rust 程序，清除、匯入設定或退出時移除。
+來源憑證在確認來源清單前保留於原生草稿，WebView 不持有 DPAPI 欄位，來源必須符合原本名稱、URL 及認證方式。
+Controller URL 變更時須替換或清除 Secret；從不含 Secret 的備份匯入不同 URL 時，不沿用舊 Secret。
+使用已設定 VPN 帳密產出可能含機密的設定檔，以及匯出含憑證的明文備份，都需要原生確認。
+這不影響 WARP／DoH 的既有本機檔案輸出權限，也不是同 Windows 帳號程式之間的隔離。
