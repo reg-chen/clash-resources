@@ -13,6 +13,8 @@ pub const FROGEYE: &str = "https://hostfiles.frogeye.fr/firstparty-trackers.txt"
 #[cfg(test)]
 const DAY: Duration = Duration::from_secs(86400);
 const LIMIT: u64 = 256 * 1024 * 1024;
+const MANIFEST_LIMIT: usize = 64 * 1024;
+const MANIFEST_PARTS: usize = 256;
 
 #[derive(Clone, Debug)]
 pub struct Source {
@@ -22,6 +24,22 @@ impl Source {
     fn string(&self, key: &str) -> &str { self.entry.get(key).and_then(Value::as_str).unwrap_or("") }
     pub fn name(&self) -> &str { self.string("name") }
     pub fn url(&self) -> &str { self.string("source") }
+    /// Registered raw TXT manifests contain relative sibling filenames, not rules.
+    pub fn multipart(&self) -> bool {
+        !self.custom() && !self.live() && self.format()=="text" && self.url().ends_with(".manifest.txt")
+    }
+    /// Recognize the old single-file URL for a feed moved into a same-named
+    /// directory. Only used to migrate an exact registered source identity.
+    pub fn legacy_url(&self) -> Option<String> {
+        if !self.multipart(){return None;}
+        let (directory,file)=self.url().rsplit_once('/')?;
+        let stem=file.strip_suffix(".manifest.txt")?;
+        let (parent,dirname)=directory.rsplit_once('/')?;
+        (dirname==stem).then(||format!("{parent}/{stem}.txt"))
+    }
+    pub fn matches_archived_url(&self,url:&str)->bool {
+        self.url()==url || self.legacy_url().as_deref()==Some(url)
+    }
     pub fn format(&self) -> &str { self.string("format") }
     pub fn behavior(&self) -> &str { self.string("behavior") }
     pub fn live(&self) -> bool { self.string("source_type") == "live" }
@@ -144,6 +162,7 @@ pub fn profile_definitions(value:&Value)->Result<Vec<Map<String,Value>>> {
         }
         return Ok(definitions);
     }
+    let registered=catalog()?;
     let mut seen=HashSet::new();
     let mut definitions=Vec::new();
     for row in rows {
@@ -157,7 +176,15 @@ pub fn profile_definitions(value:&Value)->Result<Vec<Map<String,Value>>> {
             ensure!(entry.get(key).map_or(true,Value::is_string), "Invalid source field: {key}");
         }
         let enabled=entry.remove("enabled").unwrap();
-        let source=Source{entry};
+        // Existing editable profiles retain the old URL. Migrate only an exact
+        // built-in identity; never change custom endpoints or user selections.
+        let mut source=Source{entry};
+        if !source.custom() {
+            if let Some(current)=registered.iter().find(|s|s.name()==source.name() && s.format()==source.format()
+                && s.behavior()==source.behavior() && s.legacy_url().as_deref()==Some(source.url())) {
+                source.entry.insert("source".into(),Value::String(current.url().into()));
+            }
+        }
         source.validate(false)?;
         ensure!(source.name().len()<=100 && !super::merge::CATEGORIES.iter().any(|c|source.name()==format!("{c}-custom")), "Reserved or oversized source name");
         ensure!(seen.insert(source.name().to_owned()), "Duplicate source name");
@@ -194,6 +221,48 @@ pub trait Fetcher {
     fn fetch(&self, source: &Source, attempts: u32, sink: &mut dyn Sink) -> Result<Vec<u8>>;
 }
 
+/// Resolve the manifest before reading any part. Only simple TXT sibling
+/// filenames are allowed; duplicate entries are ignored in first-seen order.
+fn manifest_parts(raw:&[u8])->Result<Vec<&str>> {
+    ensure!(raw.len()<=MANIFEST_LIMIT,"Oversized source manifest");
+    let text=std::str::from_utf8(raw)?.trim_start_matches('\u{feff}');
+    let mut seen=HashSet::new();
+    let mut parts=Vec::new();
+    for line in text.lines().map(str::trim).filter(|s|!s.is_empty()) {
+        ensure!(line.len()<=255 && line.ends_with(".txt") && !line.ends_with(".manifest.txt")
+            && !line.starts_with('.') && line.bytes().all(|b|b.is_ascii_alphanumeric()||b"._-".contains(&b)),
+            "Unsafe manifest part");
+        if seen.insert(line) {
+            ensure!(parts.len()<MANIFEST_PARTS,"Too many manifest parts");
+            parts.push(line);
+        }
+    }
+    ensure!(!parts.is_empty(),"Empty source manifest");
+    Ok(parts)
+}
+
+/// One logical input/snapshot for both single-file and multipart feeds.
+/// Public callers supply a commit-pinned URL, so every part uses that SHA.
+pub fn fetch_payload(source:&Source,fetcher:&impl Fetcher,attempts:u32,sink:&mut dyn Sink)->Result<Vec<u8>>{
+    source.validate(false)?;
+    let raw=fetcher.fetch(source,attempts,sink)?;
+    if !source.multipart(){return Ok(raw);}
+    let parts=manifest_parts(&raw)?;
+    let (directory,_)=source.url().rsplit_once('/').context("Invalid manifest URL")?;
+    let mut combined=Vec::new();
+    for filename in parts {
+        let mut part=source.clone();
+        part.entry.insert("source".into(),Value::String(format!("{directory}/{filename}")));
+        let bytes=fetcher.fetch(&part,attempts,sink).with_context(||format!("{}: manifest part {filename}",source.name()))?;
+        ensure!(!bytes.is_empty(),"Empty manifest part");
+        let separator=if !combined.is_empty() && !combined.ends_with(b"\n"){1}else{0};
+        ensure!(combined.len().saturating_add(separator).saturating_add(bytes.len())<=LIMIT as usize,"Oversized combined source");
+        if separator!=0{combined.push(b'\n');}
+        combined.extend_from_slice(&bytes);
+    }
+    Ok(combined)
+}
+
 pub type AuthRequest = fn(&Source,&Client)->Result<RequestBuilder>;
 pub struct HttpFetcher { public:Client, private:Option<(Client,AuthRequest)> }
 impl HttpFetcher {
@@ -218,6 +287,7 @@ impl Fetcher for HttpFetcher {
     fn fetch(&self, source: &Source, attempts: u32, sink: &mut dyn Sink) -> Result<Vec<u8>> {
         source.validate(false)?;
         ensure!(attempts > 0, "No download attempts");
+        let limit=if source.multipart(){MANIFEST_LIMIT as u64}else{LIMIT};
         for attempt in 1..=attempts {
             let response = self.request(source)?.header(CACHE_CONTROL, "no-cache").send();
             let retry = match response {
@@ -225,9 +295,9 @@ impl Fetcher for HttpFetcher {
                     let status = response.status();
                     if status.is_success() {
                         let mut raw = Vec::new();
-                        match response.take(LIMIT + 1).read_to_end(&mut raw) {
+                        match response.take(limit + 1).read_to_end(&mut raw) {
                             Ok(_) => {
-                                ensure!((10..=LIMIT).contains(&(raw.len() as u64)), "Empty, suspicious or oversized source: {}", source.name());
+                                ensure!((10..=limit).contains(&(raw.len() as u64)), "Empty, suspicious or oversized source: {}", source.name());
                                 return Ok(raw);
                             }
                             Err(_) => true,
@@ -271,7 +341,7 @@ pub fn atomic_write(path: &Path, raw: &[u8]) -> Result<()> {
 /// Caller must hold the shared Local MRS build lock before invoking this.
 pub fn fetch_source(source: &Source, cache: &Path, fetcher: &impl Fetcher, sink: &mut dyn Sink) -> Result<Vec<u8>> {
     source.validate(false)?;
-    if source.spamhaus_ipv6().is_none() { return fetcher.fetch(source, 3, sink); }
+    if source.spamhaus_ipv6().is_none() { return fetch_payload(source,fetcher,3,sink); }
     spamhaus(source, cache, fetcher, sink, SystemTime::now())
 }
 
@@ -400,7 +470,7 @@ pub fn fetch_prepared(source:&Source,cache:&Path,fetcher:&impl Fetcher,sink:&mut
         return fallback(cached,sink);
     }
     atomic_write(&attempt,identity.as_bytes())?;
-    match fetcher.fetch(source,1,sink) {
+    match fetch_payload(source,fetcher,1,sink) {
         Ok(raw)=>Ok((raw,Some(CacheWrite{data,meta,identity}))),
         Err(e)=>{sink.emit(&format!("WARNING: {}: {}",source.name(),e))?;fallback(cached,sink)}
     }
@@ -423,6 +493,55 @@ mod tests {
             if self.fail { bail!("mock failure"); }
             Ok(if source.spamhaus_ipv6()==Some(true){RAW_V6.to_vec()}else{RAW.to_vec()})
         }
+    }
+    #[test]
+    fn multipart_manifest_validation_and_join()->Result<()> {
+        use std::cell::RefCell;
+        struct Parts { calls:RefCell<Vec<String>>, missing:bool }
+        impl Fetcher for Parts {
+            fn fetch(&self,s:&Source,_:u32,_:&mut dyn Sink)->Result<Vec<u8>>{
+                self.calls.borrow_mut().push(s.url().into());
+                let name=s.url().rsplit('/').next().unwrap();
+                match name {
+                    "feed.manifest.txt"=>Ok(b"feed1.txt\r\nfeed1.txt\nfeed2.txt\n".to_vec()),
+                    "feed1.txt"=>Ok(b"one.example".to_vec()),
+                    "feed2.txt" if !self.missing=>Ok(b"two.example\n".to_vec()),
+                    _=>bail!("missing part"),
+                }
+            }
+        }
+        let url="https://raw.githubusercontent.com/a/b/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/feed/feed.manifest.txt";
+        let s=Source{entry:serde_json::json!({"name":"security-test","source":url,"format":"text"}).as_object().unwrap().clone()};
+        let fetcher=Parts{calls:RefCell::new(Vec::new()),missing:false};
+        assert_eq!(fetch_payload(&s,&fetcher,3,&mut Log)?.as_slice(),b"one.example\ntwo.example\n");
+        let calls=fetcher.calls.borrow();
+        assert_eq!(calls.len(),3);
+        assert!(calls[1].ends_with("/feed/feed1.txt") && calls[2].ends_with("/feed/feed2.txt"));
+        assert!(calls.iter().all(|u|u.contains("/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/")));
+        assert!(fetch_payload(&s,&Parts{calls:RefCell::new(Vec::new()),missing:true},3,&mut Log).is_err());
+        for bad in ["","../bad.txt","https://evil.example/a.txt","dir/a.txt","a%2ftxt.txt","a.manifest.txt","a.txt?x","a\\b.txt"] {
+            assert!(manifest_parts(bad.as_bytes()).is_err(),"{bad}");
+        }
+        assert!(manifest_parts(&vec![b'a';MANIFEST_LIMIT+1]).is_err());
+        let mut custom=s.clone();custom.entry.insert("source_type".into(),serde_json::json!("custom"));
+        assert!(!custom.multipart());
+        assert!(manifest_parts((0..=MANIFEST_PARTS).map(|i|format!("{i}.txt\n")).collect::<String>().as_bytes()).is_err());
+        Ok(())
+    }
+    #[test]
+    fn migrate_only_registered_legacy_manifest_source()->Result<()> {
+        let mut defs=default_definitions()?;
+        let row=defs.iter_mut().find(|s|s["name"]=="security-phishing").unwrap();
+        let current=row["source"].clone();
+        row.insert("source".into(),serde_json::json!("https://raw.githubusercontent.com/Phishing-Database/Phishing.Database/master/phishing-domains-ACTIVE.txt"));
+        row.insert("enabled".into(),Value::Bool(false));
+        row.insert("cache_hours".into(),serde_json::json!(2));
+        let migrated=profile_definitions(&serde_json::json!(defs))?;
+        let row=migrated.iter().find(|s|s["name"]=="security-phishing").unwrap();
+        assert_eq!(row["source"],current);
+        assert_eq!(row["enabled"],false);
+        assert_eq!(row["cache_hours"],2);
+        Ok(())
     }
     #[test]
     fn catalog_and_local_policy() -> Result<()> {

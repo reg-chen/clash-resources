@@ -76,9 +76,17 @@ fn output_paths(entry:&Entry)->Vec<String>{
     if let Some(t)=&entry.target{p.push(t.clone());}
     p.sort();p
 }
-fn verify_record(root:&Path,e:&Entry,v:&Value)->Result<()>{
-    let s=&e.source;
-    ensure!(v["name"]==s.name() && v["format"]==s.format() && v["source_url"]==s.url(),"Source identity differs: {}",s.name());
+fn archived_source(s:&Source,v:&Value,allow_legacy:bool)->Result<Source>{
+    let url=v["source_url"].as_str().context("Missing archived source URL")?;
+    ensure!(url==s.url() || (allow_legacy && s.matches_archived_url(url)),"Source identity differs: {}",s.name());
+    let mut archived=s.clone();
+    archived.entry.insert("source".into(),json!(url));
+    Ok(archived)
+}
+fn verify_record(root:&Path,e:&Entry,v:&Value,allow_legacy:bool)->Result<()>{
+    let archived=archived_source(&e.source,v,allow_legacy)?;
+    let s=&archived;
+    ensure!(v["name"]==s.name() && v["format"]==s.format(),"Source identity differs: {}",s.name());
     let rel=provenance::snapshot_relative(s.name(),s.format())?;
     ensure!(v["source_snapshot_path"]==rel && v["output_paths"]==json!(output_paths(e)),"Invalid source mapping: {}",s.name());
     if s.live(){
@@ -136,14 +144,14 @@ fn verify_profiles(root:&Path)->Result<()>{
     }
     Ok(())
 }
-fn validate_manifest(root:&Path,registry:&[Entry],manifest:&Value,current:bool)->Result<()>{
+fn validate_manifest(root:&Path,registry:&[Entry],manifest:&Value,current:bool,allow_legacy:bool)->Result<()>{
     let mut names=BTreeSet::new();
     let mut hashes=BTreeMap::new();
     for v in manifest["inputs"].as_array().context("Invalid manifest inputs")?{
         let name=v["name"].as_str().context("Missing source name")?;
         ensure!(names.insert(name),"Duplicate source");
         let e=registry.iter().find(|e|e.source.name()==name).context("Unregistered/publication-forbidden source")?;
-        verify_record(root,e,v)?;
+        verify_record(root,e,v,allow_legacy)?;
         hashes.insert(name.to_owned(),v["source_sha256"].as_str().context("Missing hash")?.to_owned());
     }
     ensure!(!names.is_empty() && (!current || names.len()==registry.len()),"Incomplete published sources");
@@ -171,7 +179,7 @@ fn validate_manifest(root:&Path,registry:&[Entry],manifest:&Value,current:bool)-
 }
 pub fn verify(root:&Path,current:bool)->Result<()>{
     let registry=entries(root)?;
-    validate_manifest(root,&registry,&read_manifest(root)?,current)?;
+    validate_manifest(root,&registry,&read_manifest(root)?,current,true)?;
     verify_profiles(root)
 }
 fn compile_standalone(compiler:&Path,stage:&Path,entry:&Entry,input:&Value,old:&Value,root:&Path,offline:bool,sink:&mut impl Sink)->Result<Value>{
@@ -195,7 +203,7 @@ pub fn build_public(root:&Path,compiler:&Path,offline:bool,sink:&mut impl Sink)-
     let registry=entries(root)?;
     verify_profiles(root)?;
     let old=read_manifest(root)?;
-    validate_manifest(root,&registry,&old,offline)?;
+    validate_manifest(root,&registry,&old,offline,true)?;
     let workspace=tempfile::tempdir()?;
     let stage=tempfile::tempdir_in(workspace.path())?;
     let api=Client::builder().https_only(true).redirect(reqwest::redirect::Policy::none()).timeout(Duration::from_secs(40)).user_agent("clash-resources-mrs-provenance").build()?;
@@ -212,10 +220,12 @@ pub fn build_public(root:&Path,compiler:&Path,offline:bool,sink:&mut impl Sink)-
             let sha=revision(&api,s,&mut revisions)?;
             let (url,_)=pinned(s,&sha)?;
             let mut pinned_source=s.clone();pinned_source.entry.insert("source".into(),json!(url));
-            (fetcher.fetch(&pinned_source,3,sink)?,Some(sha))
+            (source::fetch_payload(&pinned_source,&fetcher,3,sink)?,Some(sha))
         };
         ensure!(raw.len()>=10,"Empty source");
-        let mut input=Input::record(s,&raw,stage.path())?;
+        // Offline parity must not relabel legacy snapshot bytes as a new manifest.
+        let record_source=if offline{archived_source(s,prior.context("Missing prior input")?,true)?}else{s.clone()};
+        let mut input=Input::record(&record_source,&raw,stage.path())?;
         input.output_paths=output_paths(entry);
         if let Some(mut sha)=sha{
             if let Some(p)=prior{
@@ -223,7 +233,7 @@ pub fn build_public(root:&Path,compiler:&Path,offline:bool,sink:&mut impl Sink)-
                     if let Some(previous)=p["source_commit_sha"].as_str(){sha=previous.to_owned();}
                 }
             }
-            let (url,page)=pinned(s,&sha)?;
+            let (url,page)=pinned(&record_source,&sha)?;
             input.source_commit_sha=Some(sha);input.pinned_source_url=Some(url);input.source_commit_url=Some(page);
         }
         inputs.push(input);
@@ -255,7 +265,7 @@ pub fn build_public(root:&Path,compiler:&Path,offline:bool,sink:&mut impl Sink)-
     let candidate=json!({"schema":2,"inputs":inputs,"outputs":outputs});
     provenance::write_json(&dir.join(HASHES),&hashes)?;
     provenance::write_json(&dir.join(MANIFEST),&candidate)?;
-    validate_manifest(dir,&registry,&candidate,true)?;
+    validate_manifest(dir,&registry,&candidate,true,offline)?;
     if offline{
         for v in candidate["outputs"].as_array().unwrap(){
             let prior=old["outputs"].as_array().unwrap().iter().find(|p|p["path"]==v["path"]).context("Missing prior output")?;
@@ -291,6 +301,16 @@ mod tests{
         assert!(security_ip_follows_domains(&format!("{domains}\n# Security IP\n{ip}")));
         assert!(!security_ip_follows_domains(&format!("{domains}\n# Security IP\n- DOMAIN,example.invalid,DIRECT\n{ip}")));
         assert!(!security_ip_follows_domains(&format!("{ip}\n# Security IP\n{domains}")));
+    }
+    #[test]fn archived_manifest_migration()->Result<()>{
+        let s=Source{entry:json!({"name":"security-test","source":"https://raw.githubusercontent.com/a/b/main/feed/feed.manifest.txt","format":"text"}).as_object().unwrap().clone()};
+        let prior=json!({"source_url":"https://raw.githubusercontent.com/a/b/main/feed.txt"});
+        assert!(archived_source(&s,&prior,false).is_err());
+        let archived=archived_source(&s,&prior,true)?;
+        assert!(!archived.multipart());
+        assert!(pinned(&archived,&"a".repeat(40))?.0.ends_with("/feed.txt"));
+        assert!(archived_source(&s,&json!({"source_url":"https://raw.githubusercontent.com/a/b/main/other.txt"}),true).is_err());
+        Ok(())
     }
     #[test]fn public_pinning()->Result<()>{
         let s=Source{entry:json!({"name":"ads-test","source":"https://raw.githubusercontent.com/a/b/main/file.txt","format":"text"}).as_object().unwrap().clone()};
