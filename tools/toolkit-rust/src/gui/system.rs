@@ -3,7 +3,7 @@ use super::{blocking,Reply};
 use anyhow::{ensure,Context};
 use serde_json::{json,Value};
 use std::path::PathBuf;
-use vpn_network_toolkit_core::{doh,settings,windows::{safe_paths,uwp}};
+use vpn_network_toolkit_core::{doh,presentation::uwp::PreviewView,settings,windows::{safe_paths,uwp}};
 #[tauri::command]
 pub(super) async fn doh_preview(host:String)->Reply<Value>{
     blocking(move||Ok(json!({"url":doh::doh_url(&host,9443)?,"hosts":doh::party_hosts_override(&host)?}))).await
@@ -45,8 +45,11 @@ pub(super) async fn uwp_refresh()->Reply<uwp::CacheStatus>{
     blocking(uwp::refresh_cache).await
 }
 #[tauri::command]
-pub(super) async fn uwp_preview(path:Option<PathBuf>)->Reply<Vec<uwp::Preview>>{
-    blocking(move||match path{Some(path)=>uwp::restore_preview(&path),None=>uwp::preview_cached()}).await
+pub(super) async fn uwp_preview(path:Option<PathBuf>)->Reply<PreviewView>{
+    blocking(move||{
+        let rows=match path{Some(path)=>uwp::restore_preview(&path),None=>uwp::preview_cached()}?;
+        Ok(PreviewView::restore(rows))
+    }).await
 }
 #[tauri::command]
 pub(super) async fn uwp_restore(path:Option<PathBuf>,selected:Vec<String>)->Reply<uwp::ApplyResult>{
@@ -54,8 +57,8 @@ pub(super) async fn uwp_restore(path:Option<PathBuf>,selected:Vec<String>)->Repl
 }
 
 #[tauri::command]
-pub(super) async fn uwp_compare()->Reply<uwp::Comparison>{
-    blocking(uwp::compare_cached).await
+pub(super) async fn uwp_compare()->Reply<PreviewView>{
+    blocking(||uwp::compare_cached().map(PreviewView::comparison)).await
 }
 #[tauri::command]
 pub(super) async fn uwp_remove_cache(key:String)->Reply<uwp::CacheStatus>{

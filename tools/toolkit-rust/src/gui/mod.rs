@@ -2,12 +2,13 @@
 mod provider;
 mod system;
 mod appearance;
-use anyhow::{Context,Result,ensure};
-use serde::{Deserialize,Serialize};
+use anyhow::Result;
+use serde::Deserialize;
 use serde_json::{json,Map,Value};
 use std::{path::PathBuf,sync::Mutex};
 use tauri::{AppHandle,Emitter,Manager};
 use vpn_network_toolkit_core::{mrs,scheduler,settings,credentials,windows::dialogs};
+use vpn_network_toolkit_core::presentation::workflows::{self,MrsSettings,ScheduleForm};
 static MUTATION:Mutex<()>=Mutex::new(());
 type Reply<T>=std::result::Result<T,String>;
 
@@ -18,48 +19,12 @@ async fn blocking<T:Send+'static>(work:impl FnOnce()->Result<T>+Send+'static)->R
     }).await.map_err(|e|e.to_string())?.map_err(|e|format!("{e:#}"))
 }
 
-#[derive(Clone,Deserialize,Serialize)]
-struct MrsSettings{directory:String,mihomo:String,sources:Vec<Map<String,Value>>,hours:u32}
-fn profile_with(form:&MrsSettings,confirmed_root:Option<&str>,build:bool)->Result<Map<String,Value>>{
-    let mut profile=settings::load_profile(&settings::profile_path()?)?;
-    profile.insert("directory".into(),json!(form.directory.trim()));
-    profile.insert("mihomo".into(),json!(form.mihomo.trim()));
-    profile.insert("sources".into(),json!(mrs::source::profile_definitions(&json!(form.sources))?));
-    ensure!((1..=744).contains(&form.hours),"Invalid MRS hours");
-    profile.insert("hours".into(),json!(form.hours));
-    if let Some(root)=mrs::local::takeover_required(form.directory.trim())?{
-        let root=root.to_str().context("Invalid output path encoding")?;
-        let already=profile.get("takeover_root").and_then(Value::as_str)==Some(root);
-        ensure!(already||confirmed_root==Some(root),"未確認接管既有 MRS。");
-        profile.insert("takeover_root".into(),json!(root));
-    }
-    if build {mrs::local::validate(&profile)?;}
-    Ok(profile)
-}
 #[tauri::command]
 async fn initial_state()->Reply<Value>{
-    blocking(||{
-        let profile=settings::initialize_profile()?;
-        let config=settings::load_settings()?;
-        let catalog=mrs::source::default_definitions()?;
-        let providers:Map<String,Value>=["pia","surfshark","warp"].into_iter().map(|name|{
-            let old=config.get("providers").and_then(|p|p.get(name));
-            let fields:Map<String,Value>=["udp_zip","tcp_zip","out_dir","openvpn","wireguard","single_file","exclude_streaming","remember_credentials"].into_iter().filter_map(|key|old.and_then(|v|v.get(key)).map(|v|(key.to_owned(),v.clone()))).collect();
-            (name.to_owned(),Value::Object(fields))
-        }).collect();
-        // Source entries carry only opaque DPAPI ciphertext, never decrypted credentials; provider credentials remain native.
-        Ok(json!({
-            "mrs":{"directory":profile.get("directory"),"mihomo":profile.get("mihomo"),"sources":profile.get("sources"),"hours":profile.get("hours")},
-            "catalog":catalog,
-            "provider":config.get("provider"),"providers":providers,
-            "theme":settings::theme(&config),
-            "warp_schedule":config.get("warp_schedule"),
-            "doh":{"cert_root":config.get("doh").and_then(|d|d.get("cert_root")).and_then(Value::as_str).map(str::to_owned).unwrap_or_else(||settings::roaming_root().ok().and_then(|p|p.parent()?.parent().map(|base|base.join("mihomo-party/work").to_string_lossy().into_owned())).unwrap_or_default()),"host":config.get("doh").and_then(|d|d.get("host")).and_then(Value::as_str).unwrap_or("127.0.0.1")}
-        }))
-    }).await
+    blocking(workflows::initial_state).await
 }
 // History is read-only and atomically published by the build lock owner;
- // do not block the GUI behind a running manual build.
+// do not block the GUI behind a running manual build.
 #[tauri::command]
 async fn mrs_summary_history()->Reply<Vec<mrs::summary::Record>>{
     tauri::async_runtime::spawn_blocking(mrs::summary::history).await
@@ -67,59 +32,21 @@ async fn mrs_summary_history()->Reply<Vec<mrs::summary::Record>>{
 }
 #[tauri::command]
 async fn mrs_takeover(directory:String)->Reply<Option<String>>{
-    blocking(move||{
-        let profile=settings::load_profile(&settings::profile_path()?)?;
-        let required=mrs::local::takeover_required(directory.trim())?;
-        match required{
-            Some(root)=>{
-                let root=root.to_str().context("Invalid output path encoding")?;
-                Ok((profile.get("takeover_root").and_then(Value::as_str)!=Some(root)).then(||root.to_owned()))
-            }
-            None=>Ok(None)
-        }
-    }).await
+    blocking(move||workflows::mrs_takeover(&directory)).await
 }
 #[tauri::command]
 async fn save_mrs(form:MrsSettings,confirmed_root:Option<String>)->Reply<()>{
-    blocking(move||{
-        let profile=profile_with(&form,confirmed_root.as_deref(),false)?;
-        settings::write_json(&settings::profile_path()?,&profile)
-    }).await
+    blocking(move||workflows::save_mrs(&form,confirmed_root.as_deref())).await
 }
 #[tauri::command]
 async fn build_mrs(app:AppHandle,form:MrsSettings,confirmed_root:Option<String>)->Reply<Value>{
-    blocking(move||{
-        let profile=profile_with(&form,confirmed_root.as_deref(),true)?;
-        settings::write_json(&settings::profile_path()?,&profile)?;
-        let outcome=mrs::local::run(Some(profile),|message|{let _=app.emit("toolkit-log",json!({"scope":"mrs","message":message}));})?;
-        Ok(json!({"root":outcome.root,"pending":outcome.pending}))
-    }).await
-}
-#[derive(Deserialize)]
-#[serde(tag="task",rename_all="lowercase")]
-enum ScheduleForm{
-    Mrs{form:MrsSettings,confirmed_root:Option<String>},
-    Warp{out_dir:PathBuf,mode:scheduler::WarpMode,time:String,interval_days:u32}
+    blocking(move||workflows::build_mrs(&form,confirmed_root.as_deref(),|message|{
+        let _=app.emit("toolkit-log",json!({"scope":"mrs","message":message}));
+    })).await
 }
 #[tauri::command]
 async fn schedule_install(request:ScheduleForm)->Reply<String>{
-    blocking(move||match request{
-        ScheduleForm::Mrs{form,confirmed_root}=>{
-            let profile=profile_with(&form,confirmed_root.as_deref(),true)?;
-            settings::write_json(&settings::profile_path()?,&profile)?;
-            scheduler::install(&scheduler::Schedule::Mrs{hours:form.hours})
-        },
-        ScheduleForm::Warp{out_dir,mode,time,interval_days}=>{
-            let result=scheduler::install(&scheduler::Schedule::Warp{out_dir:out_dir.clone(),mode,time:time.clone(),interval_days})?;
-            let mut config=settings::load_settings()?;
-            config.insert("warp_schedule".into(),json!({"mode":mode,"time":time,"interval":interval_days}));
-            let providers=config.entry("providers").or_insert_with(||json!({})).as_object_mut().context("Invalid provider settings")?;
-            let warp=providers.entry("warp").or_insert_with(||json!({})).as_object_mut().context("Invalid WARP settings")?;
-            warp.insert("out_dir".into(),json!(out_dir));
-            settings::save_settings(&config)?;
-            Ok(result)
-        }
-    }).await
+    blocking(move||workflows::schedule_install(request)).await
 }
 #[tauri::command]
 async fn schedule_remove(task:scheduler::Task)->Reply<String>{
