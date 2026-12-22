@@ -2,6 +2,7 @@
 mod provider;
 mod system;
 mod appearance;
+mod credential_window;
 use anyhow::Result;
 use serde::Deserialize;
 use serde_json::{json,Map,Value};
@@ -60,15 +61,8 @@ async fn schedule_status()->Reply<Vec<scheduler::TaskStatus>>{
 async fn pick_path(kind:String,initial:String)->Reply<Option<PathBuf>>{
     blocking(move||dialogs::pick(&kind,&initial)).await
 }
-fn owner(window:&WebviewWindow)->Reply<vpn_network_toolkit_core::windows::credential_dialog::DialogOwner>{
-    #[cfg(windows)]
-    {
-        let hwnd=window.hwnd().map_err(|e|e.to_string())?.0 as isize;
-        let dark=window.theme().map_err(|e|e.to_string())?==tauri::Theme::Dark;
-        Ok(vpn_network_toolkit_core::windows::credential_dialog::DialogOwner{hwnd,dark})
-    }
-    #[cfg(not(windows))]
-    {let _=window;Err("原生憑證視窗僅支援 Windows".into())}
+fn owner(window:&WebviewWindow)->Reply<credential_window::GuiDialog>{
+    credential_window::GuiDialog::new(window)
 }
 #[tauri::command]
 async fn controller_settings()->Reply<Value>{blocking(credential_flows::controller_state).await}
@@ -78,25 +72,25 @@ struct ControllerForm{mrs:bool,warp:bool,url:String,action:String}
 #[tauri::command]
 async fn save_controller(window:WebviewWindow,form:ControllerForm)->Reply<bool>{
     let owner=owner(&window)?;
-    blocking(move||credential_flows::save_controller(owner,form.mrs,form.warp,&form.url,&form.action)).await
+    blocking(move||credential_flows::save_controller(&owner,form.mrs,form.warp,&form.url,&form.action)).await
 }
 #[tauri::command]
 async fn export_settings(window:WebviewWindow,include_accounts:bool,include_controller:bool,include_source_credentials:bool,encrypted:bool)->Reply<bool>{
     let owner=owner(&window)?;
-    blocking(move||credential_flows::export_backup(owner,include_accounts,include_controller,include_source_credentials,encrypted)).await
+    blocking(move||credential_flows::export_backup(&owner,include_accounts,include_controller,include_source_credentials,encrypted)).await
 }
 #[tauri::command]
 async fn import_settings(window:WebviewWindow)->Reply<Option<bool>>{
     let owner=owner(&window)?;
     blocking(move||{
         let Some(path)=dialogs::pick("json-open","")? else{return Ok(None);};
-        credential_flows::import_backup(owner,&path)
+        credential_flows::import_backup(&owner,&path)
     }).await
 }
 #[tauri::command]
 async fn protect_source(window:WebviewWindow,entry:Map<String,Value>,mode:String,replace:bool)->Reply<Option<Map<String,Value>>>{
     let owner=owner(&window)?;
-    blocking(move||credential_flows::edit_source(owner,entry,&mode,replace)).await
+    blocking(move||credential_flows::edit_source(&owner,entry,&mode,replace)).await
 }
 #[tauri::command]
 async fn export_sources(path:PathBuf,sources:Vec<Map<String,Value>>)->Reply<()>{
@@ -128,8 +122,19 @@ pub fn run()->Result<()>{
             if let Some(window)=app.get_webview_window("main"){appearance::prepare_window(window);}
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![initial_state,mrs_summary_history,mrs_takeover,save_mrs,build_mrs,schedule_install,schedule_remove,schedule_status,provider::generate_provider,provider::save_provider,provider::account_status,provider::edit_account,provider::forget_account,export_settings,import_settings,protect_source,export_sources,import_sources,pick_path,controller_settings,save_controller,system::doh_preview,system::doh_generate,system::doh_trust,system::uwp_backup,system::uwp_cache_status,system::uwp_refresh,system::uwp_preview,system::uwp_restore,system::uwp_compare,system::uwp_remove_cache,system::uwp_remove_current,appearance::log_layout,appearance::apply_theme,appearance::save_theme,appearance::reveal_window,license_notices])
+        .invoke_handler(tauri::generate_handler![initial_state,mrs_summary_history,mrs_takeover,save_mrs,build_mrs,schedule_install,schedule_remove,schedule_status,provider::generate_provider,provider::save_provider,provider::account_status,provider::edit_account,provider::forget_account,export_settings,import_settings,protect_source,export_sources,import_sources,pick_path,controller_settings,save_controller,system::doh_preview,system::doh_generate,system::doh_trust,system::uwp_backup,system::uwp_cache_status,system::uwp_refresh,system::uwp_preview,system::uwp_restore,system::uwp_compare,system::uwp_remove_cache,system::uwp_remove_current,appearance::log_layout,appearance::apply_theme,appearance::save_theme,appearance::reveal_window,license_notices,credential_window::credential_ready,credential_window::credential_submit,credential_window::credential_cancel])
         .on_window_event(|window,event|{
+            if window.label()!="main"{
+                match event {
+                    tauri::WindowEvent::CloseRequested{api,..} => {
+                        api.prevent_close();
+                        credential_window::cancel_on_close(window.label());
+                    }
+                    tauri::WindowEvent::Destroyed => credential_window::cancel_on_close(window.label()),
+                    _=>{}
+                }
+                return;
+            }
             if let tauri::WindowEvent::ThemeChanged(theme)=event{
                 if let Some(webview)=window.get_webview_window(window.label()){
                     let _=appearance::backdrop(&webview,*theme);

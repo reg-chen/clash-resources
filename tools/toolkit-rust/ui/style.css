@@ -76,3 +76,13 @@ dialog{max-height:calc(100vh - 32px);overflow:auto}
 .uwp-state-missing{color:var(--missing-text);background:var(--button);border-color:var(--missing-border)}
 .uwp-empty{padding:8px}
 .log-toolbar{justify-content:space-between;gap:4px}.log-toolbar .actions{gap:4px}.log-toolbar button{padding:6px 9px}.log-toolbar .icon-button{padding:6px}.log-toolbar .icon-button svg{width:16px;height:16px}.log-panel #summary-history{font:12px/1.55 Consolas,"Microsoft JhengHei",monospace}
+
+/* Disposable credential window: use the same theme, input and button rules. */
+.credential-body{padding:12px;display:flex;flex-direction:column}
+.credential-panel{margin:0;padding:20px;display:block;overflow:auto;min-height:0}
+#credential-form{display:flex;flex-direction:column;min-height:100%}
+#credential-title{margin:0 0 8px}
+#credential-message{margin:0 0 16px;white-space:pre-wrap;overflow-wrap:anywhere}
+#credential-fields{display:grid;gap:7px}
+#credential-fields input{margin-bottom:8px}
+#credential-form>.actions{margin-top:auto;padding-top:14px}

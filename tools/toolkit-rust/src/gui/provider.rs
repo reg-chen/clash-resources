@@ -7,7 +7,7 @@ use std::{path::{Path,PathBuf},time::Duration};
 use tauri::{AppHandle,Emitter,WebviewWindow};
 use vpn_network_toolkit_core::{providers::{pia,surfshark,warp},settings,windows::safe_paths,logging::{Sink,Capture,LogKind}};
 use zeroize::Zeroizing;
-use vpn_network_toolkit_core::presentation::credential_flows;
+use vpn_network_toolkit_core::presentation::credential_flows::{self,CredentialDialog};
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -44,12 +44,12 @@ pub(super) async fn save_provider(form:ProviderForm)->Reply<()>{
 #[tauri::command]
 pub(super) async fn edit_account(window:WebviewWindow,provider:String,remember:bool)->Reply<bool>{
     let owner=owner(&window)?;
-    blocking(move||credential_flows::edit_account(owner,&provider,remember)).await
+    blocking(move||credential_flows::edit_account(&owner,&provider,remember)).await
 }
 #[tauri::command]
 pub(super) async fn forget_account(window:WebviewWindow,provider:String)->Reply<bool>{
     let owner=owner(&window)?;
-    blocking(move||credential_flows::forget_account(owner,&provider)).await
+    blocking(move||credential_flows::forget_account(&owner,&provider)).await
 }
 #[tauri::command]
 pub(super) async fn account_status()->Reply<Value>{blocking(credential_flows::account_status).await}
@@ -70,14 +70,14 @@ pub(super) async fn generate_provider(window:WebviewWindow,app:AppHandle,mut for
             (Zeroizing::new(String::new()),Zeroizing::new(String::new()))
         }else{credential_flows::account(&form.provider)?};
         if form.provider=="pia"&&form.wireguard||form.provider=="surfshark"&&form.openvpn{
-            ensure!(!username.trim().is_empty()&&!password.is_empty(),"請先用原生視窗設定 VPN 帳密");
+            ensure!(!username.trim().is_empty()&&!password.is_empty(),"請先用獨立憑證視窗設定 VPN 帳密");
         }
         if form.provider!="warp"&&!password.is_empty(){
             ensure!(form.out_dir.is_absolute(),"請指定絕對輸出目錄");
             let prompt=format!("將使用已設定的帳密產生設定檔。輸出檔可能包含帳密或金鑰。
 
 輸出：{}",form.out_dir.display());
-            if !vpn_network_toolkit_core::windows::credential_dialog::confirm(owner,"確認 VPN 設定輸出",&prompt)?{return Ok(None);}
+            if !owner.confirm("確認 VPN 設定輸出",&prompt)?{return Ok(None);}
         }
         persist(&form)?;
         let mut log=EventLog(app.clone());

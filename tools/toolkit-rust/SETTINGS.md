@@ -28,12 +28,10 @@ UWP Loopback 以完整 Schema 3 JSON 暫存於 settings.json 的 `uwp_backup` �
 `src/gui` 仍處理 Tauri IPC、執行鎖、事件與實際視窗操作；
 `ui/` 仍處理 DOM、使用者互動和視窗繪製時序。CLI、備份格式與提權流程不經過這一層。
 
-### 憑證不經 WebView
+### 獨立一次性憑證 WebView
 
-VPN 帳密、Controller Secret、來源憑證和備份密碼由 Windows 原生視窗輸入。
-主畫面可開啟原生流程，只收到是否已設定、是否完成等狀態。儲存的憑證仍按原格式使用 DPAPI；
-未記憶的 VPN 帳密留在本次 Rust 程序，清除、匯入設定或退出時移除。
-來源憑證在確認來源清單前保留於原生草稿，WebView 不持有 DPAPI 欄位，來源必須符合原本名稱、URL 及認證方式。
-Controller URL 變更時須替換或清除 Secret；從不含 Secret 的備份匯入不同 URL 時，不沿用舊 Secret。
-使用已設定 VPN 帳密產出可能含機密的設定檔，以及匯出含憑證的明文備份，都需要原生確認。
-這不影響 WARP／DoH 的既有本機檔案輸出權限，也不是同 Windows 帳號程式之間的隔離。
+VPN 帳密、Controller Secret、來源憑證及備份密碼只在獨立 WebView2 視窗輸入，使用主視窗的共用 CSS 與有效主題，不載入主介面。每次使用新的 LocalAppData 暫存 User Data Folder、InPrivate 模式，關閉／確定／取消時銷毀視窗，並有限次重試刪除資料目錄；若仍被鎖定，下一次開啟憑證視窗時再清理。憑證視窗 IPC 僅允許 ready、submit、cancel，禁止外部頁面與新視窗，無憑證讀回。主畫面只收到操作結果與是否已設定的狀態。
+
+Rust 儲存與使用流程不變：已記憶的憑證依原格式使用 DPAPI，未記憶的 VPN 帳密留在本次 Rust 程序，清除、匯入設定或退出時移除。來源憑證在確認來源清單前保留於 Rust 草稿，主 WebView 不持有 DPAPI 欄位，來源必須符合原本名稱、URL 及認證方式。Controller URL 變更時須替換或清除 Secret；從不含 Secret 的備份匯入不同 URL 時，不沿用舊 Secret。使用已設定 VPN 帳密產出可能含機密的設定檔，以及匯出含憑證的明文備份，皆須獨立確認。
+
+這不影響 CLI／排程或 WARP／DoH 的本機檔案輸出。輸入期間 WebView2 與 IPC 有暫時明文，不能保證 JavaScript／瀏覽器的記憶體擦除，也不是同 Windows 帳號程式之間的隔離。

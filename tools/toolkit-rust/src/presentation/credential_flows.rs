@@ -3,7 +3,26 @@ use anyhow::{ensure,Result};
 use serde_json::{json,Map,Value};
 use std::{collections::BTreeMap,path::Path,sync::Mutex};
 use zeroize::Zeroizing;
-use crate::{controller,settings,settings_backup,source_auth,windows::credential_dialog::{self as dialog,DialogOwner,Field}};
+use crate::{controller,settings,settings_backup,source_auth,windows::dialogs};
+
+/// Rendering-independent, write-only credential and confirmation interface.
+pub struct Field {
+    pub label: &'static str,
+    pub secret: bool,
+}
+impl Field {
+    pub const fn entry(label: &'static str) -> Self { Self { label, secret: false } }
+    pub const fn secret(label: &'static str) -> Self { Self { label, secret: true } }
+}
+pub trait CredentialDialog {
+    fn prompt(&self, title: &str, message: &str, fields: &[Field]) -> Result<Option<Vec<Zeroizing<String>>>>;
+    fn confirm(&self, title: &str, message: &str) -> Result<bool> {
+        Ok(self.prompt(title, message, &[])?.is_some())
+    }
+    fn read_secret(&self, title: &str, message: &str) -> Result<Option<Zeroizing<String>>> {
+        Ok(self.prompt(title, message, &[Field::secret("憑證")])?.and_then(|mut values| values.pop()))
+    }
+}
 
 type Account=(Zeroizing<String>,Zeroizing<String>);
 static ACCOUNTS:Mutex<BTreeMap<String,Account>>=Mutex::new(BTreeMap::new());
@@ -15,10 +34,10 @@ fn lock<T>(value:&Mutex<T>)->Result<std::sync::MutexGuard<'_,T>>{
 fn vpn_name(provider:&str)->Result<&'static str>{
     match provider{"pia"=>Ok("Private Internet Access"),"surfshark"=>Ok("Surfshark"),_=>anyhow::bail!("無效 VPN 供應商")}
 }
-pub fn edit_account(owner:DialogOwner,provider:&str,remember:bool)->Result<bool>{
+pub fn edit_account(dialog:&impl CredentialDialog,provider:&str,remember:bool)->Result<bool>{
     let name=vpn_name(provider)?;
     let text=format!("設定 {name} 帳號及密碼。{}",if remember{"將以 Windows DPAPI 儲存。"}else{"只在本次執行期間保留。"});
-    let Some(mut values)=dialog::prompt(owner,"VPN 帳密",&text,&[Field::entry("帳號"),Field::secret("密碼")])? else{return Ok(false);};
+    let Some(mut values)=dialog.prompt("VPN 帳密",&text,&[Field::entry("帳號"),Field::secret("密碼")])? else{return Ok(false);};
     let pass=values.pop().unwrap();
     let user=values.pop().unwrap();
     ensure!(!user.trim().is_empty()&&!pass.is_empty(),"請輸入非空白的 VPN 帳密");
@@ -29,9 +48,9 @@ pub fn edit_account(owner:DialogOwner,provider:&str,remember:bool)->Result<bool>
     if remember{cache.remove(provider);}else{cache.insert(provider.into(),(user,pass));}
     Ok(true)
 }
-pub fn forget_account(owner:DialogOwner,provider:&str)->Result<bool>{
+pub fn forget_account(dialog:&impl CredentialDialog,provider:&str)->Result<bool>{
     let name=vpn_name(provider)?;
-    if !dialog::confirm(owner,"清除 VPN 帳密",&format!("清除 {name} 的本機與本次執行帳密？"))?{return Ok(false);}
+    if !dialog.confirm("清除 VPN 帳密",&format!("清除 {name} 的本機與本次執行帳密？"))?{return Ok(false);}
     let mut config=settings::load_settings()?;
     settings::set_account(settings::provider_entry(&mut config,provider)?,false,"","")?;
     settings::save_settings(&config)?;
@@ -65,20 +84,20 @@ pub fn controller_state()->Result<Value>{
     let p=settings::load_profile(&settings::profile_path()?)?;
     Ok(json!({"mrs":settings::notify_mrs(&p),"warp":settings::notify_warp(&p),"url":controller_url(&p),"secret_configured":has_secret(&p)}))
 }
-pub fn save_controller(owner:DialogOwner,mrs:bool,warp:bool,url:&str,action:&str)->Result<bool>{
+pub fn save_controller(dialog:&impl CredentialDialog,mrs:bool,warp:bool,url:&str,action:&str)->Result<bool>{
     let path=settings::profile_path()?;
     let mut p=settings::load_profile(&path)?;
     let url=controller::normalize_url(url)?;
     match action{
         "keep"=>ensure!(!has_secret(&p)||controller::normalize_url(controller_url(&p))?==url,"Controller URL 已變更，請替換或清除原有 Secret。"),
         "replace"=>{
-            let Some(secret)=dialog::read_secret(owner,"替換 Controller Secret",&format!("將 Secret 綁定至 {url}"))? else{return Ok(false);};
+            let Some(secret)=dialog.read_secret("替換 Controller Secret",&format!("將 Secret 綁定至 {url}"))? else{return Ok(false);};
             ensure!(!secret.is_empty(),"請輸入 Secret；若要移除請選清除。");
             settings::save_controller_settings(&path,mrs,warp,&url,&secret)?;
             return Ok(true);
         }
         "clear"=>{
-            if !dialog::confirm(owner,"清除 Controller Secret","清除已儲存的 Controller Secret？")?{return Ok(false);}
+            if !dialog.confirm("清除 Controller Secret","清除已儲存的 Controller Secret？")?{return Ok(false);}
             p.remove("controller_secret_dpapi");
         }
         _=>anyhow::bail!("無效的 Secret 操作"),
@@ -118,10 +137,10 @@ pub fn resolve_sources(rows:&[Map<String,Value>],saved:Option<&Value>)->Result<V
     }).collect();
     crate::mrs::source::profile_definitions(&json!(rows))
 }
-pub fn edit_source(owner:DialogOwner,entry:Map<String,Value>,mode:&str,replace:bool)->Result<Option<Map<String,Value>>>{
+pub fn edit_source(dialog:&impl CredentialDialog,entry:Map<String,Value>,mode:&str,replace:bool)->Result<Option<Map<String,Value>>>{
     let source=entry.get("source").and_then(Value::as_str).unwrap_or_default();
     let url=reqwest::Url::parse(source).map_err(|_|anyhow::anyhow!("無效來源 URL"))?;
-    ensure!(url.query().is_none(),"含私人參數的 URL 請用「私有下載 URL」原生輸入");
+    ensure!(url.query().is_none(),"含私人參數的 URL 請用「私有下載 URL」獨立憑證視窗輸入");
     let saved=settings::load_profile(&settings::profile_path()?)?;
     let enabled=entry.get("enabled").cloned().unwrap_or(Value::Bool(true));
     let mut row=entry;
@@ -145,7 +164,7 @@ pub fn edit_source(owner:DialogOwner,entry:Map<String,Value>,mode:&str,replace:b
         _=>anyhow::bail!("無效來源認證方式"),
     };
     let message=format!("憑證只會用於來源：{}",url.origin().ascii_serialization());
-    let Some(mut values)=dialog::prompt(owner,"情報來源憑證",&message,&fields)? else{return Ok(None);};
+    let Some(mut values)=dialog.prompt("情報來源憑證",&message,&fields)? else{return Ok(None);};
     let value=values.pop().unwrap();
     let key=values.pop().unwrap_or_default();
     ensure!(!value.is_empty(),"請輸入憑證");
@@ -160,11 +179,11 @@ pub fn edit_source(owner:DialogOwner,entry:Map<String,Value>,mode:&str,replace:b
     drafts.insert(id,cipher);
     Ok(Some(redact_source(updated)))
 }
-pub fn export_backup(owner:DialogOwner,accounts:bool,controller:bool,sources:bool,encrypted:bool)->Result<bool>{
+pub fn export_backup(dialog:&impl CredentialDialog,accounts:bool,controller:bool,sources:bool,encrypted:bool)->Result<bool>{
     ensure!(!sources||encrypted,"情報來源憑證僅能匯出至加密備份");
-    let Some(path)=crate::windows::dialogs::pick("json-save","toolkit-settings.json")? else{return Ok(false);};
+    let Some(path)=dialogs::pick("json-save","toolkit-settings.json")? else{return Ok(false);};
     let password=if encrypted{
-        let mut fields=match dialog::prompt(owner,"加密設定備份","請輸入並確認備份密碼。若有勾選帳密，憑證將一併寫入加密備份。",&[Field::secret("備份密碼"),Field::secret("確認密碼")])?{
+        let mut fields=match dialog.prompt("加密設定備份","請輸入並確認備份密碼。若有勾選帳密，憑證將一併寫入加密備份。",&[Field::secret("備份密碼"),Field::secret("確認密碼")])?{
             Some(values)=>values,None=>return Ok(false),
         };
         let confirm=fields.pop().unwrap();
@@ -172,16 +191,16 @@ pub fn export_backup(owner:DialogOwner,accounts:bool,controller:bool,sources:boo
         ensure!(!password.is_empty()&&password.as_str()==confirm.as_str(),"請輸入相同且非空白的備份密碼");
         Some(password)
     }else{
-        if (accounts||controller)&&!dialog::confirm(owner,"明文匯出","匯出檔含可直接讀取的帳密／Secret。確定繼續？")?{return Ok(false);}
+        if (accounts||controller)&&!dialog.confirm("明文匯出","匯出檔含可直接讀取的帳密／Secret。確定繼續？")?{return Ok(false);}
         None
     };
     settings_backup::export_settings(&path,accounts,controller,sources,password.as_ref().map(|p|p.as_str()))?;
     Ok(true)
 }
-pub fn import_backup(owner:DialogOwner,path:&Path)->Result<Option<bool>>{
-    if !dialog::confirm(owner,"匯入設定","將取代 Toolkit 的設定與來源。請只匯入信任的備份。")?{return Ok(None);}
+pub fn import_backup(dialog:&impl CredentialDialog,path:&Path)->Result<Option<bool>>{
+    if !dialog.confirm("匯入設定","將取代 Toolkit 的設定與來源。請只匯入信任的備份。")?{return Ok(None);}
     let password=if settings_backup::encrypted(path)?{
-        let Some(secret)=dialog::read_secret(owner,"解密設定備份","請輸入備份密碼。")? else{return Ok(None);};
+        let Some(secret)=dialog.read_secret("解密設定備份","請輸入備份密碼。")? else{return Ok(None);};
         secret
     }else{Zeroizing::new(String::new())};
     let imported=settings_backup::import_settings(path,&password)?;

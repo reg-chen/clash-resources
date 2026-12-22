@@ -77,8 +77,8 @@
 <label for="source-format">資料類型</label><select id="source-format"><option value="domain:text">Domain · Text</option><option value="domain:yaml">Domain · YAML</option><option value="domain:mrs">Domain · MRS</option><option value="ipcidr:text">IP · Text</option><option value="ipcidr:yaml">IP · YAML</option><option value="ipcidr:mrs">IP · MRS</option><option value="ipcidr:jsonl">IP · Spamhaus JSONL</option><option value="domain-ipcidr:json">Domain / IP · MetaMask JSON</option></select>
 <label for="source-cache">快取限制（小時）</label><input id="source-cache" type="number" min="0" max="8760" step="1" required value="0">
 <label for="source-auth">認證方式</label><select id="source-auth"><option value="none">無</option><option value="basic">HTTP Basic</option><option value="bearer">Bearer Token</option><option value="header">自訂 Header</option><option value="query">Query Token</option><option value="url">私有下載 URL</option></select>
-<label id="source-auth-action-label" for="source-auth-action" hidden>憑證</label><select id="source-auth-action" hidden><option value="keep">保留</option><option value="replace">於原生視窗設定</option></select>
-</div><p class="muted" id="source-cache-note">0 = 不限制下載間隔。請自行遵守來源的 API 配額及授權。</p><p class="muted" id="source-auth-note" hidden>認證來源僅供本機建置；憑證使用 DPAPI 保護，不跟隨 HTTP Redirect。已儲存的憑證可保留；新憑證在 Windows 原生視窗輸入。</p>
+<label id="source-auth-action-label" for="source-auth-action" hidden>憑證</label><select id="source-auth-action" hidden><option value="keep">保留</option><option value="replace">於獨立憑證視窗設定</option></select>
+</div><p class="muted" id="source-cache-note">0 = 不限制下載間隔。請自行遵守來源的 API 配額及授權。</p><p class="muted" id="source-auth-note" hidden>認證來源僅供本機建置；憑證使用 DPAPI 保護，不跟隨 HTTP Redirect。已儲存的憑證可保留；新憑證在 獨立憑證視窗輸入。</p>
 <p class="muted">名稱前綴決定合併分類：security / privacy / ads。IP 歸 security。</p>
 <div class="actions dialog-actions"><button type="submit" class="primary">確定</button><button type="button" id="source-close">取消</button></div></form></dialog>
 <dialog id="settings-dialog"><h2>設定匯入／匯出</h2><p class="muted">匯出已儲存的 MRS 來源、VPN、Controller、DNS / TLS 與排程設定。未勾選的帳密不會匯出。</p>

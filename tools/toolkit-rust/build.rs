@@ -15,7 +15,50 @@ fn main() {
             }
         }
         println!("cargo:rerun-if-changed=windows-app.manifest");
-        let attributes=tauri_build::Attributes::new().windows_attributes(
+        let attributes=tauri_build::Attributes::new().app_manifest(
+            tauri_build::AppManifest::new().commands(&[
+                "initial_state",
+                "mrs_summary_history",
+                "mrs_takeover",
+                "save_mrs",
+                "build_mrs",
+                "schedule_install",
+                "schedule_remove",
+                "schedule_status",
+                "generate_provider",
+                "save_provider",
+                "account_status",
+                "edit_account",
+                "forget_account",
+                "export_settings",
+                "import_settings",
+                "protect_source",
+                "export_sources",
+                "import_sources",
+                "pick_path",
+                "controller_settings",
+                "save_controller",
+                "doh_preview",
+                "doh_generate",
+                "doh_trust",
+                "uwp_backup",
+                "uwp_cache_status",
+                "uwp_refresh",
+                "uwp_preview",
+                "uwp_restore",
+                "uwp_compare",
+                "uwp_remove_cache",
+                "uwp_remove_current",
+                "log_layout",
+                "apply_theme",
+                "save_theme",
+                "reveal_window",
+                "license_notices",
+                "credential_ready",
+                "credential_submit",
+                "credential_cancel",
+            ])
+        ).windows_attributes(
             tauri_build::WindowsAttributes::new().app_manifest(include_str!("windows-app.manifest"))
         );
         tauri_build::try_build(attributes).expect("build Tauri application");
