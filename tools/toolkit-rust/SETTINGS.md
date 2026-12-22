@@ -17,3 +17,23 @@ UWP Loopback 以完整 Schema 3 JSON 暫存於 settings.json 的 `uwp_backup` �
 每個來源可獨立設定 0–8760 整數小時；0 不限制下載間隔，其他來源預設 0，Spamhaus DROPv4/v6 預設 24（非強制下限）。限制涵蓋失敗的下載嘗試；有效快取直接重用，過期且下載失敗時若有相同來源身分的已驗證快取則記錄警告並使用舊資料，否則保留上次輸出並回報失敗。一般來源只有通過合併／編譯驗證後才更新快取，快取位於 LocalAppData，每個來源名稱一個槽位，URL／資料格式／認證變更會使快取失效；已移除或關閉快取的來源會在下次建置時清理其一般快取。使用者自行遵守來源的下載配額、授權與使用條款；可設定 0，但不代表供應商允許無限請求。
 
 自訂來源支援 HTTP Basic、Bearer、單一自訂 Header、Query Token 與完整私有 HTTPS URL（適用帶 token 的路徑／簽名 URL）；現有自訂 query URL 自動遷移至 DPAPI。認證憑證綁定來源名稱、URL、認證方式，僅在本機使用，不跟隨任何 HTTP Redirect，不納入普通來源匯出或 provenance；完整設定備份須勾選並加密才能攜帶來源憑證。未攜帶憑證時僅保留相同來源身分的本機憑證，其他需認證來源停用，待重新輸入。私有下載 URL 的主要 URL 欄位填寫供應商 HTTPS origin，完整含 token 的 URL 填入憑證欄位。請勿將路徑型 Token 貼入普通 URL 欄。Public CI 不讀取本機設定或認證資料；私有來源及衍生 MRS 不應再發布。
+
+### GUI 邊界
+
+`src/presentation` 是 Rust 共用層，不依賴 Tauri、DOM 或視窗控制代碼。
+`workflows` 負責初始狀態、MRS 操作與排程流程；`uwp` 把原生比對結果轉成呈現模型；
+`log_layout` 只算抽屜幾何，不操作視窗。新 GUI 可以直接呼叫這些介面，
+但須在自己的背景執行層保留操作序列化，並由 UI 提供確認對話框。
+
+`src/gui` 仍處理 Tauri IPC、執行鎖、事件與實際視窗操作；
+`ui/` 仍處理 DOM、使用者互動和視窗繪製時序。CLI、備份格式與提權流程不經過這一層。
+
+### 憑證不經 WebView
+
+VPN 帳密、Controller Secret、來源憑證和備份密碼由 Windows 原生視窗輸入。
+主畫面可開啟原生流程，只收到是否已設定、是否完成等狀態。儲存的憑證仍按原格式使用 DPAPI；
+未記憶的 VPN 帳密留在本次 Rust 程序，清除、匯入設定或退出時移除。
+來源憑證在確認來源清單前保留於原生草稿，WebView 不持有 DPAPI 欄位，來源必須符合原本名稱、URL 及認證方式。
+Controller URL 變更時須替換或清除 Secret；從不含 Secret 的備份匯入不同 URL 時，不沿用舊 Secret。
+使用已設定 VPN 帳密產出可能含機密的設定檔，以及匯出含憑證的明文備份，都需要原生確認。
+這不影響 WARP／DoH 的既有本機檔案輸出權限，也不是同 Windows 帳號程式之間的隔離。

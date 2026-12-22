@@ -165,7 +165,7 @@ fn remove_old_metadata(root:&Path,sink:&mut impl Sink)->Result<()>{
     let mut names=std::collections::BTreeSet::new();
     for input in &old.inputs{
         ensure!(names.insert(&input.name),"Duplicate old input");
-        ensure!(catalog.iter().any(|s|s.name()==input.name && s.format()==input.format && s.url()==input.source_url),"Unrecognized old input: {}",input.name);
+        ensure!(catalog.iter().any(|s|s.name()==input.name && s.format()==input.format && s.matches_archived_url(&input.source_url)),"Unrecognized old input: {}",input.name);
         input.snapshot_path()?;
     }
     let old_hashes:BTreeMap<String,String>=old.inputs.iter().map(|i|(i.name.clone(),i.source_sha256.clone())).collect();

@@ -1,25 +1,26 @@
 //! Provider GUI adapter: one settings contract and one scoped log sink.
-use super::{blocking,Reply};
+use super::{blocking,owner,Reply};
 use anyhow::{ensure,Context,Result};
 use serde::Deserialize;
 use serde_json::{json,Value};
 use std::{path::{Path,PathBuf},time::Duration};
-use tauri::{AppHandle,Emitter};
+use tauri::{AppHandle,Emitter,WebviewWindow};
 use vpn_network_toolkit_core::{providers::{pia,surfshark,warp},settings,windows::safe_paths,logging::{Sink,Capture,LogKind}};
 use zeroize::Zeroizing;
+use vpn_network_toolkit_core::presentation::credential_flows;
 
 #[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 pub(super) struct ProviderForm{
     provider:String,openvpn:bool,wireguard:bool,udp_zip:PathBuf,tcp_zip:PathBuf,out_dir:PathBuf,
-    username:String,password:String,single_file:bool,exclude_streaming:bool,safe_paths:bool,
-    #[serde(default)] remember_credentials:bool,
+    single_file:bool,exclude_streaming:bool,safe_paths:bool,
 }
 struct EventLog(AppHandle);
 impl Sink for EventLog{
     fn emit(&mut self,s:&str)->Result<()>{let _=self.0.emit("toolkit-log",json!({"scope":"provider","message":s}));Ok(())}
 }
 fn zip(path:&Path)->bool{path.is_file()&&path.extension().and_then(|s|s.to_str()).is_some_and(|s|s.eq_ignore_ascii_case("zip"))}
-fn persist(form:&ProviderForm,username:&str,password:&str)->Result<()>{
+fn persist(form:&ProviderForm)->Result<()>{
     let mut config=settings::load_settings()?;
     config.insert("provider".into(),json!(form.provider));
     let providers=config.entry("providers").or_insert_with(||json!({})).as_object_mut().context("Invalid provider settings")?;
@@ -31,49 +32,31 @@ fn persist(form:&ProviderForm,username:&str,password:&str)->Result<()>{
     }))?);
     // Never persist plaintext credentials or consent to modify HKLM.
     entry.remove("safe_paths");
-    settings::set_account(entry,form.provider!="warp"&&form.remember_credentials,username,password)?;
     settings::save_settings(&config)
 }
 #[tauri::command]
-pub(super) async fn save_provider(mut form:ProviderForm)->Reply<()>{
+pub(super) async fn save_provider(form:ProviderForm)->Reply<()>{
     blocking(move||{
-        let user=Zeroizing::new(std::mem::take(&mut form.username));
-        let pass=Zeroizing::new(std::mem::take(&mut form.password));
         ensure!(matches!(form.provider.as_str(),"pia"|"surfshark"|"warp"),"未知 VPN 供應商");
-        persist(&form,&user,&pass)
+        persist(&form)
     }).await
 }
 #[tauri::command]
-pub(super) async fn forget_account(provider:String)->Reply<()>{
+pub(super) async fn edit_account(window:WebviewWindow,provider:String,remember:bool)->Reply<bool>{
+    let owner=owner(&window)?;
+    blocking(move||credential_flows::edit_account(owner,&provider,remember)).await
+}
+#[tauri::command]
+pub(super) async fn forget_account(window:WebviewWindow,provider:String)->Reply<bool>{
+    let owner=owner(&window)?;
+    blocking(move||credential_flows::forget_account(owner,&provider)).await
+}
+#[tauri::command]
+pub(super) async fn account_status()->Reply<Value>{blocking(credential_flows::account_status).await}
+#[tauri::command]
+pub(super) async fn generate_provider(window:WebviewWindow,app:AppHandle,mut form:ProviderForm)->Reply<Option<Value>>{
+    let owner=owner(&window)?;
     blocking(move||{
-        ensure!(matches!(provider.as_str(),"pia"|"surfshark"),"Unknown account provider");
-        let mut config=settings::load_settings()?;
-        settings::set_account(settings::provider_entry(&mut config,&provider)?,false,"","")?;
-        settings::save_settings(&config)
-    }).await
-}
-#[tauri::command]
-pub(super) async fn load_accounts()->Reply<Value>{
-    blocking(||{
-        let config=settings::load_settings()?;
-        let mut accounts=serde_json::Map::new();
-        for name in ["pia","surfshark"]{
-            if let Some(entry)=config.get("providers").and_then(|p|p.get(name)){
-                let account=match settings::read_account(entry){
-                    Ok((user,pass))=>json!({"username":user.as_str(),"password":pass.as_str()}),
-                    Err(_)=>json!({"warning":"已儲存帳密無法解密，請重新輸入。"})
-                };
-                accounts.insert(name.into(),account);
-            }
-        }
-        Ok(Value::Object(accounts))
-    }).await
-}
-#[tauri::command]
-pub(super) async fn generate_provider(app:AppHandle,mut form:ProviderForm)->Reply<Value>{
-    blocking(move||{
-        let password=Zeroizing::new(std::mem::take(&mut form.password));
-        let username=Zeroizing::new(std::mem::take(&mut form.username));
         ensure!(matches!(form.provider.as_str(),"pia"|"surfshark"|"warp"),"未知 VPN 供應商");
         ensure!(!form.out_dir.as_os_str().is_empty(),"請選擇輸出目錄");
         if form.provider=="warp"{form.openvpn=false;form.wireguard=true;}
@@ -83,10 +66,20 @@ pub(super) async fn generate_provider(app:AppHandle,mut form:ProviderForm)->Repl
             ensure!(zip(&form.udp_zip),"請選擇有效的 OpenVPN ZIP");
             if form.provider=="pia"{ensure!(zip(&form.tcp_zip),"請選擇有效的 OpenVPN TCP ZIP");}
         }
+        let (username,password)=if form.provider=="warp"{
+            (Zeroizing::new(String::new()),Zeroizing::new(String::new()))
+        }else{credential_flows::account(&form.provider)?};
         if form.provider=="pia"&&form.wireguard||form.provider=="surfshark"&&form.openvpn{
-            ensure!(!username.trim().is_empty()&&!password.is_empty(),"請輸入 VPN 帳號與密碼");
+            ensure!(!username.trim().is_empty()&&!password.is_empty(),"請先用原生視窗設定 VPN 帳密");
         }
-        persist(&form,&username,&password)?;
+        if form.provider!="warp"&&!password.is_empty(){
+            ensure!(form.out_dir.is_absolute(),"請指定絕對輸出目錄");
+            let prompt=format!("將使用已設定的帳密產生設定檔。輸出檔可能包含帳密或金鑰。
+
+輸出：{}",form.out_dir.display());
+            if !vpn_network_toolkit_core::windows::credential_dialog::confirm(owner,"確認 VPN 設定輸出",&prompt)?{return Ok(None);}
+        }
+        persist(&form)?;
         let mut log=EventLog(app.clone());
         let mut pending=Vec::new();
         let mut warnings=Vec::new();
@@ -113,6 +106,6 @@ pub(super) async fn generate_provider(app:AppHandle,mut form:ProviderForm)->Repl
                 Err(e)=>warnings.push(format!("SAFE_PATHS 未更新：{e}"))
             }
         }
-        Ok(json!({"root":form.out_dir,"pending":pending,"warnings":warnings}))
+        Ok(Some(json!({"root":form.out_dir,"pending":pending,"warnings":warnings})))
     }).await
 }

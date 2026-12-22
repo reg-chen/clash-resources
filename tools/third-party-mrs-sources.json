@@ -8,7 +8,7 @@
   },
   {
     "name": "security-phishing",
-    "source": "https://raw.githubusercontent.com/Phishing-Database/Phishing.Database/master/phishing-domains-ACTIVE.txt",
+    "source": "https://raw.githubusercontent.com/Phishing-Database/Phishing.Database/master/phishing-domains-ACTIVE/phishing-domains-ACTIVE.manifest.txt",
     "format": "text",
     "license": "MIT",
     "license_text": "docs/licenses/MIT-Phishing.Database.txt"
@@ -61,7 +61,7 @@
   },
   {
     "name": "security-ip-phishing",
-    "source": "https://raw.githubusercontent.com/Phishing-Database/Phishing.Database/master/phishing-IPs-ACTIVE.txt",
+    "source": "https://raw.githubusercontent.com/Phishing-Database/Phishing.Database/master/phishing-IPs-ACTIVE/phishing-IPs-ACTIVE.manifest.txt",
     "format": "text",
     "behavior": "ipcidr",
     "license": "MIT",

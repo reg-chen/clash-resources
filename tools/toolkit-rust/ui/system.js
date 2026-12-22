@@ -83,7 +83,6 @@ $("uwp-backup").onclick=()=>work(async()=>{
   $("uwp-status").textContent=status;log("uwp",status);
   await openUwpPreview(null,"compare");
 });
-const UWP_STATES={available:["可還原","cache"],existing:["已存在","same"],missing:["未安裝／無法比對","missing"],observation:["僅比對","missing"],cache:["暫存","cache"],current:["目前","current"],same:["一致","same"]};
 function resetUwpList(message="進入頁面時讀取"){
   uwpPath=null;uwpReady=false;uwpPreviewMode="compare";
   $("uwp-rows").replaceChildren();
@@ -99,24 +98,23 @@ function updateUwpCount(){
 function uwpDescription(row){
   const description=document.createElement("div"),heading=document.createElement("div");
   description.className="uwp-description";heading.className="uwp-row-heading";
-  const name=document.createElement("strong");name.textContent=row.DisplayName||row.PackageFamilyName||row.AppContainerName||row.PackageFullName||row.TargetSID||row.ObservedSID||"無法辨識";
-  const [text,kind]=UWP_STATES[row.Status]??[row.Status,"missing"];
-  const badge=document.createElement("span");badge.className="uwp-state uwp-state-"+kind;badge.textContent=text;
+  const name=document.createElement("strong");name.textContent=row.name;
+  const badge=document.createElement("span");badge.className="uwp-state uwp-state-"+row.tone;badge.textContent=row.badge;
   heading.append(name,badge);
-  const detail=document.createElement("small");
-  detail.textContent=[row.PackageFamilyName||row.AppContainerName||row.PackageFullName,row.TargetSID||row.ObservedSID,row.ObservationOnly?"僅比對，不直接還原":""].filter(Boolean).join(" · ");
+  const detail=document.createElement("small");detail.textContent=row.detail;
   description.append(heading,detail);
-  return {description,name:name.textContent};
+  return description;
 }
-async function removeUwpRow(row,name){
+async function removeUwpRow(row){
+  const {name,key,target_sid:sid}=row;
   try{
-    if(row.Status==="cache"||row.Status==="same"){
-      showUwpCache(await invoke("uwp_remove_cache",{key:row.Key}));
+    if(row.remove_cached){
+      showUwpCache(await invoke("uwp_remove_cache",{key}));
       log("uwp","已移除暫存："+name);
     }
-    if(row.Status!=="cache"&&await confirmAction("移除目前豁免","將移除以下 AppContainer 的實際 Loopback 豁免（不影響其他規則）：\n"+name+"\n"+row.TargetSID)){
-      await invoke("uwp_remove_current",{sid:row.TargetSID});
-      log("uwp","已移除目前豁免："+row.TargetSID);
+    if(row.remove_current&&await confirmAction("移除目前豁免","將移除以下 AppContainer 的實際 Loopback 豁免（不影響其他規則）：\n"+name+"\n"+sid)){
+      await invoke("uwp_remove_current",{sid});
+      log("uwp","已移除目前豁免："+sid);
     }
   }finally{
     try{await openUwpPreview(null,"compare")}catch(error){log("ERROR",String(error))}
@@ -127,36 +125,33 @@ async function openUwpPreview(path,mode="restore"){
   resetUwpList("讀取中…");
   const compare=mode==="compare";
   try{
-    const comparison=compare?await invoke("uwp_compare"):null;
-    const rows=compare?comparison.Rows:await invoke("uwp_preview",{path});
+    const view=compare?await invoke("uwp_compare"):await invoke("uwp_preview",{path});
+    const {rows}=view;
     uwpPath=path;uwpPreviewMode=mode;
-    $("uwp-list-hint").textContent=compare?(comparison.Warning??""):"還原模式：只能選擇目前已安裝且尚未豁免的 App。";
-    for(const id of ["uwp-all","uwp-none","uwp-apply","uwp-close"])$(id).hidden=compare;
-    if(compare){
-      const count=status=>rows.filter(row=>row.Status===status).length;
-      $("uwp-count").textContent="暫存 "+count("cache")+"／目前 "+count("current")+"／一致 "+count("same");
-    }
+    $("uwp-list-hint").textContent=view.hint;
+    $("uwp-count").textContent=view.count;
+    for(const id of ["uwp-all","uwp-none","uwp-apply","uwp-close"])$(id).hidden=!view.can_select;
     const fragment=document.createDocumentFragment();
     for(const row of rows){
       const item=document.createElement(compare?"div":"label");
       item.className="uwp-row";
-      const {description,name}=uwpDescription(row);
+      const description=uwpDescription(row);
       if(!compare){
         const box=document.createElement("input");
-        box.type="checkbox";box.value=row.Key;
-        const available=row.Status==="available";
+        box.type="checkbox";box.value=row.key;
+        const available=row.selectable;
         box.dataset.available=String(available);box.disabled=busy||!available;box.checked=available;
         box.addEventListener("change",updateUwpCount);item.append(box);
       }
       item.append(description);
       if(compare){
         const remove=document.createElement("button");remove.type="button";remove.textContent="移除";
-        remove.disabled=busy;remove.onclick=()=>work(()=>removeUwpRow(row,name));
+        remove.disabled=busy;remove.onclick=()=>work(()=>removeUwpRow(row));
         item.append(remove);
       }
       fragment.append(item);
     }
-    if(!rows.length){const empty=document.createElement("p");empty.className="muted uwp-empty";empty.textContent=compare?"沒有暫存或目前豁免。":"沒有可列出的備份項目。";fragment.append(empty);}
+    if(!rows.length){const empty=document.createElement("p");empty.className="muted uwp-empty";empty.textContent=view.empty;fragment.append(empty);}
     $("uwp-rows").replaceChildren(fragment);
     uwpReady=true;updateUwpCount();
   }catch(error){

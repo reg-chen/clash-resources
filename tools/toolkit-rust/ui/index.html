@@ -12,7 +12,7 @@
 <label>輸出協定</label><div class="actions"><label><input id="provider-ov" type="checkbox"> OpenVPN</label><label><input id="provider-wg" type="checkbox"> WireGuard</label></div>
 <label for="provider-udp" id="provider-udp-label">OpenVPN UDP ZIP</label><div class="path-row" id="provider-udp-row"><input id="provider-udp"><button data-pick="provider-udp" data-kind="zip">瀏覽</button></div>
 <label for="provider-tcp" id="provider-tcp-label">OpenVPN TCP ZIP</label><div class="path-row" id="provider-tcp-row"><input id="provider-tcp"><button data-pick="provider-tcp" data-kind="zip">瀏覽</button></div>
-<label id="provider-auth-label">帳號／密碼</label><div class="actions" id="provider-auth"><input id="provider-user" autocomplete="off" placeholder="帳號"><input id="provider-pass" type="password" autocomplete="off" placeholder="密碼"><label class="nowrap"><input id="provider-reveal" type="checkbox"> 顯示</label><label class="nowrap"><input id="provider-remember" type="checkbox"> 記住帳密</label></div>
+<label id="provider-auth-label">帳號／密碼</label><div class="actions" id="provider-auth"><span id="provider-credential-status" class="muted" role="status">未設定</span><button id="provider-credential-edit" type="button">設定帳密</button><button id="provider-credential-clear" type="button">清除</button><label class="nowrap"><input id="provider-remember" type="checkbox"> 記住新輸入帳密</label></div>
 <label for="warp-dir">輸出目錄</label><div class="path-row"><input id="warp-dir" placeholder="P:\Clash"><button data-pick="warp-dir" data-kind="directory">瀏覽</button></div>
 <span></span><label><input id="provider-safe" type="checkbox"> 加入 providers 至系統 SAFE_PATHS（需管理員權限）</label>
 <label id="provider-mode-label" for="provider-single">輸出模式</label><select id="provider-single"><option value="false">分節點檔案</option><option value="true">單一檔案</option></select>
@@ -69,7 +69,7 @@
 <dialog id="confirm-dialog"><h2 id="confirm-title"></h2><p id="confirm-text"></p><div class="actions dialog-actions"><button id="confirm-yes" class="primary">確定</button><button id="confirm-no">取消</button></div></dialog>
 <dialog id="controller-dialog"><form id="controller-form"><h2>Controller 通知設定</h2>
 <label><input id="controller-mrs" type="checkbox"> MRS 建置後通知</label><br><label><input id="controller-warp" type="checkbox"> WARP 生成後通知</label>
-<div class="form-grid"><label for="controller-url">Controller URL</label><input id="controller-url" required><label for="controller-secret">Secret（選填）</label><div class="actions"><input id="controller-secret" type="password" autocomplete="off"><label class="nowrap"><input id="controller-reveal" type="checkbox"> 顯示</label></div></div>
+<div class="form-grid"><label for="controller-url">Controller URL</label><input id="controller-url" required><label for="controller-secret-action">Secret（選填）</label><div class="actions"><span id="controller-secret-status" class="muted" role="status">未設定</span><select id="controller-secret-action"><option value="keep">保留</option><option value="replace">替換／設定</option><option value="clear">清除</option></select></div></div>
 <p class="muted" id="controller-warning"></p><div class="actions dialog-actions"><button type="submit" class="primary">儲存設定</button><button type="button" id="controller-close">取消</button></div></form></dialog>
 <dialog id="source-dialog"><form id="source-form"><h2 id="source-title">情報來源</h2>
 <div class="form-grid"><label for="source-name">名稱</label><input id="source-name" required pattern="(security|privacy|ads)-[a-z0-9]+(-[a-z0-9]+)*" maxlength="100" placeholder="security-example">
@@ -77,9 +77,8 @@
 <label for="source-format">資料類型</label><select id="source-format"><option value="domain:text">Domain · Text</option><option value="domain:yaml">Domain · YAML</option><option value="domain:mrs">Domain · MRS</option><option value="ipcidr:text">IP · Text</option><option value="ipcidr:yaml">IP · YAML</option><option value="ipcidr:mrs">IP · MRS</option><option value="ipcidr:jsonl">IP · Spamhaus JSONL</option><option value="domain-ipcidr:json">Domain / IP · MetaMask JSON</option></select>
 <label for="source-cache">快取限制（小時）</label><input id="source-cache" type="number" min="0" max="8760" step="1" required value="0">
 <label for="source-auth">認證方式</label><select id="source-auth"><option value="none">無</option><option value="basic">HTTP Basic</option><option value="bearer">Bearer Token</option><option value="header">自訂 Header</option><option value="query">Query Token</option><option value="url">私有下載 URL</option></select>
-<label id="source-auth-key-label" for="source-auth-key" hidden>名稱</label><input id="source-auth-key" hidden maxlength="256" autocomplete="off">
-<label id="source-auth-value-label" for="source-auth-value" hidden>憑證</label><input id="source-auth-value" type="password" hidden maxlength="4096" autocomplete="new-password">
-</div><p class="muted" id="source-cache-note">0 = 不限制下載間隔。請自行遵守來源的 API 配額及授權。</p><p class="muted" id="source-auth-note" hidden>認證來源僅供本機建置；憑證使用 DPAPI 保護，不跟隨 HTTP Redirect。已儲存的憑證可留空以保留。</p>
+<label id="source-auth-action-label" for="source-auth-action" hidden>憑證</label><select id="source-auth-action" hidden><option value="keep">保留</option><option value="replace">於原生視窗設定</option></select>
+</div><p class="muted" id="source-cache-note">0 = 不限制下載間隔。請自行遵守來源的 API 配額及授權。</p><p class="muted" id="source-auth-note" hidden>認證來源僅供本機建置；憑證使用 DPAPI 保護，不跟隨 HTTP Redirect。已儲存的憑證可保留；新憑證在 Windows 原生視窗輸入。</p>
 <p class="muted">名稱前綴決定合併分類：security / privacy / ads。IP 歸 security。</p>
 <div class="actions dialog-actions"><button type="submit" class="primary">確定</button><button type="button" id="source-close">取消</button></div></form></dialog>
 <dialog id="settings-dialog"><h2>設定匯入／匯出</h2><p class="muted">匯出已儲存的 MRS 來源、VPN、Controller、DNS / TLS 與排程設定。未勾選的帳密不會匯出。</p>
@@ -88,9 +87,7 @@
 <label><input id="backup-controller" type="checkbox"> 包含 Controller Secret</label><br>
 <label><input id="backup-source-credentials" type="checkbox"> 包含情報來源憑證（須加密）</label><br>
 <label><input id="backup-encrypted" type="checkbox"> 使用密碼加密整份 JSON</label>
-<div id="backup-password-fields" class="form-grid" hidden><label for="backup-password">備份密碼</label><input id="backup-password" type="password" autocomplete="new-password"><label for="backup-repeat">確認密碼</label><input id="backup-repeat" type="password" autocomplete="new-password"></div>
 <div class="actions dialog-actions"><button id="backup-export" class="primary">匯出 JSON</button><button id="backup-import">匯入 JSON</button><button id="backup-close">關閉</button></div></dialog>
-<dialog id="backup-unlock-dialog"><form id="backup-unlock-form"><h2>解密設定備份</h2><label for="backup-unlock">備份密碼</label><input id="backup-unlock" type="password" autocomplete="off" required><div class="actions dialog-actions"><button type="submit" class="primary">解密並匯入</button><button type="button" id="backup-unlock-close">取消</button></div></form></dialog>
 <dialog id="uwp-import-dialog"><h2>UWP Loopback 匯入方式</h2>
 <p class="muted">設定及豁免暫存已匯入。選擇如何處理本機防火牆；未安裝或已存在的項目不會被寫入。</p>
 <div class="actions dialog-actions" style="flex-wrap:wrap"><button id="uwp-import-cache" autofocus>僅暫存</button><button id="uwp-import-compare">比對</button><button id="uwp-import-restore" class="primary">比對後匯入</button></div>
