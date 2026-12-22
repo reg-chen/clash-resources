@@ -60,9 +60,13 @@ async fn schedule_status()->Reply<Vec<scheduler::TaskStatus>>{
 async fn pick_path(kind:String,initial:String)->Reply<Option<PathBuf>>{
     blocking(move||dialogs::pick(&kind,&initial)).await
 }
-fn owner(window:&WebviewWindow)->Reply<isize>{
+fn owner(window:&WebviewWindow)->Reply<vpn_network_toolkit_core::windows::credential_dialog::DialogOwner>{
     #[cfg(windows)]
-    {window.hwnd().map(|handle|handle.0 as isize).map_err(|e|e.to_string())}
+    {
+        let hwnd=window.hwnd().map_err(|e|e.to_string())?.0 as isize;
+        let dark=window.theme().map_err(|e|e.to_string())?==tauri::Theme::Dark;
+        Ok(vpn_network_toolkit_core::windows::credential_dialog::DialogOwner{hwnd,dark})
+    }
     #[cfg(not(windows))]
     {let _=window;Err("原生憑證視窗僅支援 Windows".into())}
 }
