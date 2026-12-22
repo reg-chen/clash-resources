@@ -5,7 +5,7 @@ use ring::{aead,pbkdf2,rand::{SecureRandom,SystemRandom}};
 use serde_json::{json,Map,Value};
 use std::{fs,io::Read,num::NonZeroU32,path::Path};
 use zeroize::Zeroizing;
-use crate::{settings,credentials,controller,mrs::source,doh};
+use crate::{settings,credentials::{self,SensitiveJson},controller,mrs::source,doh};
 
 const KIND:&str="vpn-network-toolkit-settings";
 const SOURCES:&str="vpn-network-toolkit-mrs-sources";
@@ -37,7 +37,7 @@ fn check(value:&Value,kind:&str)->Result<()>{
     ensure!(value["kind"]==kind && value["schema_version"]==1,"不支援的備份格式或版本");
     Ok(())
 }
-fn open(value:Value,password:&str)->Result<Value>{
+fn open(value:SensitiveJson,password:&str)->Result<SensitiveJson>{
     check(&value,KIND)?;
     if value.get("encryption").is_none(){return Ok(value);}
     ensure!(value["encryption"]==ALGORITHM && value["iterations"]==ITERATIONS,"不支援的備份加密參數");
@@ -47,15 +47,15 @@ fn open(value:Value,password:&str)->Result<Value>{
     let mut raw=Zeroizing::new(decode("ciphertext")?);
     let plain=key(password,&salt)?.open_in_place(aead::Nonce::assume_unique_for_key(nonce),aead::Aad::from(AAD),&mut raw[..])
         .map_err(|_|anyhow::anyhow!("備份密碼錯誤或檔案已損毀"))?;
-    let result=serde_json::from_slice(plain)?;
+    let result=SensitiveJson::new(serde_json::from_slice(plain)?);
     check(&result,KIND)?;
     Ok(result)
 }
-fn read(path:&Path)->Result<Value>{
+fn read(path:&Path)->Result<SensitiveJson>{
     let mut bytes=Zeroizing::new(Vec::new());
     fs::File::open(path)?.take(MAX+1).read_to_end(&mut bytes)?;
     ensure!((bytes.len() as u64)<=MAX,"備份檔案過大");
-    Ok(serde_json::from_slice(&bytes).context("Invalid JSON backup")?)
+    Ok(SensitiveJson::new(serde_json::from_slice(&bytes).context("Invalid JSON backup")?))
 }
 pub(crate) fn write(path:&Path,value:&Value)->Result<()>{
     for internal in [settings::profile_path()?,settings::settings_path()?] {
@@ -116,21 +116,20 @@ pub fn export_settings(path:&Path,include_accounts:bool,include_controller:bool,
     let profile=settings::load_profile(&settings::profile_path()?)?;
     let config=settings::load_settings()?;
     ensure!(!include_source_credentials || password.is_some(),"Source credentials require encrypted backup");
-    let mut payload=json!({"kind":KIND,"schema_version":1,"profile":portable_profile(&profile)?,"settings":portable_settings(&config)?});
+    let mut payload=SensitiveJson::new(json!({"kind":KIND,"schema_version":1,"profile":portable_profile(&profile)?,"settings":portable_settings(&config)?}));
     if let Some(snapshot)=crate::windows::uwp::cached_from(&config)? {
         payload["uwp_backup"]=snapshot;
     }
     if include_accounts {
-        let mut accounts=Map::new();
+        payload["accounts"]=Value::Object(Map::new());
         for name in ["pia","surfshark"] {
             if let Some(entry)=config.get("providers").and_then(|p|p.get(name)){
                 if entry["remember_credentials"]==true {
                     let (user,pass)=settings::read_account(entry)?;
-                    accounts.insert(name.into(),json!({"username":user.as_str(),"password":pass.as_str()}));
+                    payload["accounts"][name]=json!({"username":user.as_str(),"password":pass.as_str()});
                 }
             }
         }
-        payload["accounts"]=Value::Object(accounts);
     }
     if include_controller {
         let secret=credentials::unprotect_secret(profile.get("controller_secret_dpapi").and_then(Value::as_str).unwrap_or(""))?;
@@ -235,7 +234,7 @@ mod tests {
         assert!(merge_uwp_snapshot(&mut target,&old,Some(&new_snapshot))?);
         assert_eq!(crate::windows::uwp::cached_from(&target)?.unwrap()["Exemptions"],json!([]));
         let payload=json!({"kind":KIND,"schema_version":1,"uwp_backup":crate::windows::uwp::cached_from(&target)?});
-        assert_eq!(open(seal(&payload,"test")?,"test")?,payload);
+        assert_eq!(&*open(SensitiveJson::new(seal(&payload,"test")?),"test")?,&payload);
         let before=target.clone();
         assert!(merge_uwp_snapshot(&mut target,&old,Some(&json!({}))).is_err());
         assert_eq!(target,before);
@@ -268,12 +267,12 @@ mod tests {
         let value=json!({"kind":KIND,"schema_version":1,"accounts":{"pia":{"username":"測試","password":"secret"}}});
         let encrypted=seal(&value,"password")?;
         assert!(!encrypted.to_string().contains("secret"));
-        assert_eq!(open(encrypted.clone(),"password")?,value);
-        assert!(open(encrypted.clone(),"wrong").is_err());
+        assert_eq!(&*open(SensitiveJson::new(encrypted.clone()),"password")?,&value);
+        assert!(open(SensitiveJson::new(encrypted.clone()),"wrong").is_err());
         let mut bad=encrypted;
         let mut data=STANDARD.decode(bad["ciphertext"].as_str().unwrap())?;data[0]^=1;
         bad["ciphertext"]=json!(STANDARD.encode(data));
-        assert!(open(bad,"password").is_err());
+        assert!(open(SensitiveJson::new(bad),"password").is_err());
         Ok(())
     }
     #[test]

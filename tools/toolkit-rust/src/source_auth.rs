@@ -97,12 +97,12 @@ pub fn portable(value:&Value)->Result<Vec<Map<String,Value>>>{
     Ok(defs)
 }
 pub fn export_credentials(value:&Value)->Result<Value>{
-    let mut all=Vec::new();
+    let mut all=credentials::SensitiveJson::new(Value::Array(Vec::new()));
     for entry in source::profile_definitions(value)?{
         let s=Source{entry};
-        if s.entry.contains_key("auth_dpapi"){all.push(serde_json::to_value(read(&s)?)?);}
+        if s.entry.contains_key("auth_dpapi"){all.as_array_mut().unwrap().push(serde_json::to_value(read(&s)?)?);}
     }
-    Ok(Value::Array(all))
+    Ok(all.into_value())
 }
 /// Portable source definitions never import DPAPI blobs. Rebind only exact
 /// name/URL/mode matches, otherwise disable the unconfigured source.
@@ -111,7 +111,7 @@ pub fn restore(value:&Value,old:Option<&Value>,imported:Option<&Value>)->Result<
     for entry in &mut defs{entry.remove("auth_dpapi");}
     if let Some(migrated)=migrate(&json!(defs))?{defs=migrated;}
     let old=old.map(source::profile_definitions).transpose()?.unwrap_or_default();
-    let imported:Vec<Credential>=match imported{Some(v)=>serde_json::from_value(v.clone()).map_err(|_|anyhow::anyhow!("Invalid source credential backup"))?,None=>vec![]};
+    let imported:Vec<Credential>=match imported{Some(v)=>Vec::<Credential>::deserialize(v).map_err(|_|anyhow::anyhow!("Invalid source credential backup"))?,None=>vec![]};
     let mut used=0;
     for entry in &mut defs {
         let mut s=Source{entry:entry.clone()};

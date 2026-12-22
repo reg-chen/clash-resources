@@ -37,12 +37,12 @@ pub fn party_hosts_override(host:&str)->Result<String>{
     if host=="localhost"||host.ends_with(".localhost")||host.parse::<IpAddr>().is_ok(){return Ok(String::new());}
     Ok(format!("'{host}': 127.0.0.1"))
 }
+#[cfg(test)]
 fn ca_directory_in(local:&Path)->PathBuf{
-    local.join("reg-chen").join("VPN-Network-Toolkit").join("doh-ca")
+    crate::paths::toolkit_root(local).join("doh-ca")
 }
 pub fn ca_directory()->Result<PathBuf>{
-    let local=std::env::var_os("LOCALAPPDATA").filter(|v|!v.is_empty()).context("找不到 LOCALAPPDATA")?;
-    Ok(ca_directory_in(Path::new(&local)))
+    Ok(crate::paths::local_root()?.join("doh-ca"))
 }
 pub fn trust_ca_for_current_user(root:&Path)->Result<String>{
     // Only trust the public certificate matching the toolkit's validated CA.

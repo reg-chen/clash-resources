@@ -33,14 +33,14 @@ pub fn initial_state()->Result<Value>{
         let fields:Map<String,Value>=["udp_zip","tcp_zip","out_dir","openvpn","wireguard","single_file","exclude_streaming","remember_credentials"].into_iter().filter_map(|key|old.and_then(|v|v.get(key)).map(|v|(key.to_owned(),v.clone()))).collect();
         (name.to_owned(),Value::Object(fields))
     }).collect();
-    // Source entries carry only opaque DPAPI ciphertext, never decrypted credentials; provider credentials remain native.
+    // Only source credential status is projected; DPAPI ciphertext and plaintext remain in Rust.
     Ok(json!({
         "mrs":{"directory":profile.get("directory"),"mihomo":profile.get("mihomo"),"sources":super::credential_flows::source_views(mrs::source::profile_definitions(profile.get("sources").unwrap_or(&Value::Null))?),"hours":profile.get("hours")},
         "catalog":catalog,
         "provider":config.get("provider"),"providers":providers,
         "theme":settings::theme(&config),
         "warp_schedule":config.get("warp_schedule"),
-        "doh":{"cert_root":config.get("doh").and_then(|d|d.get("cert_root")).and_then(Value::as_str).map(str::to_owned).unwrap_or_else(||settings::roaming_root().ok().and_then(|p|p.parent()?.parent().map(|base|base.join("mihomo-party/work").to_string_lossy().into_owned())).unwrap_or_default()),"host":config.get("doh").and_then(|d|d.get("host")).and_then(Value::as_str).unwrap_or("127.0.0.1")}
+        "doh":{"cert_root":config.get("doh").and_then(|d|d.get("cert_root")).and_then(Value::as_str).map(str::to_owned).unwrap_or_else(||crate::paths::roaming_base().ok().map(|p|p.join("mihomo-party/work").to_string_lossy().into_owned()).unwrap_or_default()),"host":config.get("doh").and_then(|d|d.get("host")).and_then(Value::as_str).unwrap_or("127.0.0.1")}
     }))
 }
 

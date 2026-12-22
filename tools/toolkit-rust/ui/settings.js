@@ -53,7 +53,7 @@ $("source-form").onsubmit=async e=>{
   const behavior=kind==="domain"?"":kind;
   try{
     const url=new URL(source);
-    if(url.protocol!=="https:"||url.username||url.password||url.hash||url.search||/\s/.test(source))throw Error("請輸入不含帳密、查詢參數或 fragment 的 HTTPS URL；私有 URL 在原生視窗輸入");
+    if(url.protocol!=="https:"||url.username||url.password||url.hash||url.search||/\s/.test(source))throw Error("請輸入不含帳密、查詢參數或 fragment 的 HTTPS URL；私有 URL 在獨立憑證視窗輸入");
     if(editableSources.some((s,i)=>s.name===name&&i!==editingSource)||["security-custom","ads-custom","privacy-custom"].includes(name))throw Error("來源名稱重複或為保留名稱");
     if(behavior&& !name.startsWith("security-"))throw Error("IP 及混合來源須歸 security");
     const old=editableSources[editingSource];

@@ -3,6 +3,7 @@ pub mod controller;
 pub mod credentials;
 pub mod source_auth;
 pub mod logging;
+pub mod paths;
 pub mod settings;
 pub mod settings_backup;
 pub mod providers;

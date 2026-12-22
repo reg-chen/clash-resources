@@ -319,7 +319,7 @@ mod win{
         ensure!(valid_sid(sid) && sid.len()<=184,"Invalid AppContainer SID");
         ensure!(elevated()? && login_matches()?,"Loopback 變更需要目前登入帳號的管理員授權");
         let sid=sid.to_ascii_uppercase();
-        let root=crate::logging::local_data_root()?;
+        let root=crate::paths::local_root()?;
         fs::create_dir_all(&root)?;
         let lock=OpenOptions::new().create(true).truncate(false).read(true).write(true).open(root.join("uwp-loopback.lock"))?;
         FileExt::try_lock_exclusive(&lock).context("其他 Toolkit Loopback 操作正在執行")?;

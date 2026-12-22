@@ -1,5 +1,7 @@
 //! An explicitly scoped, disposable WebView2. No credential readback or shared browser profile.
 use super::{appearance, Reply};
+#[cfg(windows)]
+use super::credential_runtime;
 use anyhow::{ensure, Context, Result};
 use serde_json::json;
 use std::{
@@ -8,8 +10,7 @@ use std::{
     sync::{mpsc, Mutex},
     time::Duration,
 };
-use tauri::{Manager, Theme, WebviewUrl, WebviewWindow, WebviewWindowBuilder, webview::NewWindowResponse};
-use tempfile::TempDir;
+use tauri::{Emitter, Manager, Theme, WebviewUrl, WebviewWindow, WebviewWindowBuilder, webview::NewWindowResponse};
 use vpn_network_toolkit_core::presentation::credential_flows::{CredentialDialog, Field};
 use zeroize::Zeroizing;
 
@@ -21,6 +22,7 @@ struct Pending {
     label: String,
     count: usize,
     ready: bool,
+    verified: bool,
     sender: mpsc::Sender<Signal>,
 }
 static PENDING: Mutex<Option<Pending>> = Mutex::new(None);
@@ -33,15 +35,16 @@ fn complete(label: &str, values: Option<Values>) -> Reply<()> {
     let session = slot.as_ref().filter(|p| p.label == label)
         .ok_or_else(|| "憑證視窗已失效".to_owned())?;
     if let Some(values) = &values {
-        if !session.ready || values.len() != session.count || values.iter().any(|v| v.encode_utf16().count() > LIMIT) {
+        if !session.ready || !session.verified || values.len() != session.count || values.iter().any(|v| v.encode_utf16().count() > LIMIT) {
             return Err("無效憑證欄位".into());
         }
     }
     let session = slot.take().unwrap();
     session.sender.send(Signal::Done(values)).map_err(|_| "憑證視窗已失效".into())
 }
-pub(super) fn cancel_on_close(label: &str) {
-    let _ = complete(label, None);
+pub(super) fn is_credential(label: &str) -> bool { label.starts_with(PREFIX) }
+pub(super) fn cancel_on_close(label: &str) -> bool {
+    complete(label, None).is_ok()
 }
 #[tauri::command]
 pub(super) fn credential_ready(window: WebviewWindow) -> Reply<()> {
@@ -52,8 +55,7 @@ pub(super) fn credential_ready(window: WebviewWindow) -> Reply<()> {
         session.ready = true;
         session.sender.send(Signal::Ready).map_err(|_| "憑證視窗已失效".to_owned())?;
     }
-    appearance::backdrop(&window, window.theme().map_err(|e| e.to_string())?)?;
-    window.show().and_then(|_| window.set_focus()).map_err(|e| e.to_string())
+    Ok(())
 }
 #[tauri::command]
 pub(super) fn credential_submit(window: WebviewWindow, values: Vec<String>) -> Reply<()> {
@@ -65,9 +67,12 @@ pub(super) fn credential_cancel(window: WebviewWindow) -> Reply<()> {
     complete(window.label(), None)
 }
 
-fn clean(path: &Path) {
-    // Browser subprocesses may release handles asynchronously after destruction.
-    for delay in [0, 100, 250, 500, 1000, 2000] {
+fn warn(parent: &WebviewWindow, message: &str) {
+    let _ = parent.emit("toolkit-log", json!({"scope":"WARN","message":message}));
+}
+fn clean(path: &Path, parent: &WebviewWindow) {
+    // Called only after the browser has released its profile (or no browser was created).
+    for delay in [0, 100, 250, 500, 1000] {
         std::thread::sleep(Duration::from_millis(delay));
         match fs::remove_dir_all(path) {
             Ok(()) => return,
@@ -75,49 +80,73 @@ fn clean(path: &Path) {
             Err(_) => {}
         }
     }
-    // On next use, stale profiles are retried under the exclusive directory lock.
-    eprintln!("憑證視窗暫存目錄仍被鎖定；下次開啟時清理。");
+    warn(parent, "憑證視窗暫存目錄仍無法清除；下次開啟時重試。");
 }
-fn profile() -> Result<(File, TempDir)> {
-    let root = dirs::data_local_dir().context("無法解析 LocalAppData")?
-        .join("reg-chen").join("VPN-Network-Toolkit").join("credential-webviews");
+fn profile(parent: &WebviewWindow) -> Result<(File, PathBuf)> {
+    let root = vpn_network_toolkit_core::paths::local_root()?.join("credential-webviews");
     fs::create_dir_all(&root)?;
-    // Prevent another Toolkit process from removing a live profile.
     let lock = OpenOptions::new().read(true).write(true).create(true).truncate(false).open(root.join("profiles.lock"))?;
     fs2::FileExt::try_lock_exclusive(&lock).context("另一個 Toolkit 憑證視窗仍在使用中")?;
+    #[cfg(windows)]
     for entry in fs::read_dir(&root)? {
         let entry = entry?;
         if entry.file_name().to_string_lossy().starts_with(PREFIX) && entry.file_type()?.is_dir() {
-            // Do not follow directory links, and never reuse a previous profile.
-            let _ = fs::remove_dir_all(entry.path());
+            if credential_runtime::released(&entry.path()) { clean(&entry.path(), parent); }
+            else { warn(parent, "尚無 WebView2 資源釋放證明，保留舊暫存目錄至安全清理時機。"); }
         }
     }
-    let dir = tempfile::Builder::new().prefix(PREFIX).tempdir_in(root)?;
+    // RAII deletion by TempDir would race the browser on failure. Manage this
+    // unique directory explicitly, and never use an old profile for input.
+    let dir = tempfile::Builder::new().prefix(PREFIX).tempdir_in(root)?.keep();
     Ok((lock, dir))
 }
 struct Session {
     label: String,
     parent: WebviewWindow,
     child: Option<WebviewWindow>,
-    directory: Option<TempDir>,
+    directory: PathBuf,
     _profile_lock: File,
     parent_disabled: bool,
+    creation_attempted: bool,
+    exited: Option<mpsc::Receiver<()>>,
+}
+impl Session {
+    fn close(&mut self) -> Result<()> {
+        if let Some(child) = self.child.take() {
+            if self.parent.get_webview_window(&self.label).is_some() {
+                if let Err(error) = child.destroy() {
+                    self.child = Some(child);
+                    return Err(error.into());
+                }
+            }
+        }
+        Ok(())
+    }
 }
 impl Drop for Session {
     fn drop(&mut self) {
         cancel_on_close(&self.label);
-        // Never hide/reuse the input WebView: destroy it before doing any storage work.
-        if let Some(child) = self.child.take().or_else(|| self.parent.get_webview_window(&self.label)) {
-            let _ = child.destroy();
+        if self.child.is_none() && self.exited.is_none() && self.creation_attempted {
+            self.child = self.parent.get_webview_window(&self.label);
         }
+        if self.close().is_err() { warn(&self.parent, "憑證視窗銷毀失敗。"); }
         if self.parent_disabled {
             let _ = self.parent.set_enabled(true);
             let _ = self.parent.set_focus();
         }
-        if let Some(dir) = self.directory.take() {
-            let path: PathBuf = dir.path().to_owned();
-            if dir.close().is_err() { clean(&path); }
+        let released = !self.creation_attempted || self.exited.take().is_some_and(|rx|
+            rx.recv_timeout(Duration::from_secs(8)).is_ok());
+        #[cfg(windows)]
+        {
+            credential_runtime::remove_watch(&self.parent, self.label.clone());
+            if released || credential_runtime::released(&self.directory) {
+                clean(&self.directory, &self.parent);
+            } else {
+                warn(&self.parent, "WebView2 尚未確認資源釋放，保留暫存目錄；不強制刪除。");
+            }
         }
+        #[cfg(not(windows))]
+        if released { clean(&self.directory, &self.parent); }
     }
 }
 
@@ -129,21 +158,22 @@ impl GuiDialog {
 }
 impl CredentialDialog for GuiDialog {
     fn prompt(&self, title: &str, message: &str, fields: &[Field]) -> Result<Option<Values>> {
+        ensure!(cfg!(windows), "獨立憑證視窗僅支援 Windows WebView2");
         ensure!(fields.len() <= 3, "無效憑證欄位數");
         // WebView2 environment overrides must not silently collapse the isolation.
         ensure!(std::env::var_os("WEBVIEW2_USER_DATA_FOLDER").is_none(), "請移除 WEBVIEW2_USER_DATA_FOLDER 環境覆寫後再設定憑證");
-        let (lock, dir) = profile()?;
-        let label = dir.path().file_name().and_then(|s| s.to_str()).context("無效憑證視窗識別")?.to_owned();
-        let data_directory = dir.path().to_owned();
+        let (lock, dir) = profile(&self.parent)?;
+        let label = dir.file_name().and_then(|s| s.to_str()).context("無效憑證視窗識別")?.to_owned();
+        let data_directory = dir.clone();
         let mut session = Session {
             label: label.clone(), parent: self.parent.clone(), child: None,
-            directory: Some(dir), _profile_lock: lock, parent_disabled: false,
+            directory: dir, _profile_lock: lock, parent_disabled: false, creation_attempted: false, exited: None,
         };
         let (sender, receiver) = mpsc::channel();
         {
             let mut slot = PENDING.lock().map_err(|_| anyhow::anyhow!("憑證視窗狀態鎖定失敗"))?;
             ensure!(slot.is_none(), "另一個憑證視窗尚未關閉");
-            *slot = Some(Pending { label: label.clone(), count: fields.len(), ready: false, sender });
+            *slot = Some(Pending { label: label.clone(), count: fields.len(), ready: false, verified: false, sender });
         }
         let payload = json!({
             "title": title, "message": message,
@@ -154,6 +184,7 @@ impl CredentialDialog for GuiDialog {
         self.parent.set_enabled(false)?;
         session.parent_disabled = true;
         // Called from the existing blocking worker, never synchronously from the UI thread.
+        session.creation_attempted = true;
         let child = WebviewWindowBuilder::new(self.parent.app_handle(), &label, WebviewUrl::App("credential.html".into()))
             .parent(&self.parent)?
             .title(title)
@@ -173,21 +204,32 @@ impl CredentialDialog for GuiDialog {
             .on_download(|_, _| false)
             .initialization_script(script)
             .build()?;
-        session.child = Some(child);
+        session.child = Some(child.clone());
+        #[cfg(windows)]
+        {
+            let (exit_tx, exit_rx) = mpsc::channel();
+            session.exited = Some(exit_rx);
+            credential_runtime::prepare(&child, session.directory.clone(), label.clone(), exit_tx)?;
+        }
         let result = match receiver.recv_timeout(Duration::from_secs(30)).context("憑證視窗未完成初始化")? {
             Signal::Done(values) => values,
-            Signal::Ready => match receiver.recv_timeout(Duration::from_secs(15 * 60)).context("憑證視窗已逾時")? {
-                Signal::Done(values) => values,
-                Signal::Ready => anyhow::bail!("無效憑證視窗狀態"),
+            Signal::Ready => {
+                {
+                    let mut slot = PENDING.lock().map_err(|_| anyhow::anyhow!("憑證視窗狀態鎖定失敗"))?;
+                    // A ProcessFailed/close callback may already have cancelled.
+                    if let Some(p) = slot.as_mut().filter(|p| p.label == label) { p.verified = true; }
+                    else { return Ok(None); }
+                }
+                appearance::backdrop(&child, self.theme).map_err(anyhow::Error::msg)?;
+                child.show()?;
+                child.set_focus()?;
+                match receiver.recv_timeout(Duration::from_secs(15 * 60)).context("憑證視窗已逾時")? {
+                    Signal::Done(values) => values,
+                    Signal::Ready => anyhow::bail!("無效憑證視窗狀態"),
+                }
             },
         };
-        if let Some(child) = session.child.as_ref() {
-            // A normal close request is intercepted so destruction is owned here.
-            if self.parent.get_webview_window(&label).is_some() {
-                child.destroy().context("無法銷毀憑證視窗")?;
-            }
-        }
-        session.child.take();
+        session.close().context("無法銷毀憑證視窗")?;
         drop(session);
         Ok(result)
     }
@@ -199,7 +241,9 @@ mod tests {
     #[test]
     fn commands_are_one_shot_and_label_scoped() {
         let (sender, receiver) = mpsc::channel();
-        *PENDING.lock().unwrap() = Some(Pending { label: "credential-test".into(), count: 1, ready: true, sender });
+        *PENDING.lock().unwrap() = Some(Pending { label: "credential-test".into(), count: 1, ready: true, verified: false, sender });
+        assert!(complete("credential-test", Some(vec![Zeroizing::new("test".into())])).is_err());
+        PENDING.lock().unwrap().as_mut().unwrap().verified = true;
         assert!(complete("main", Some(vec![Zeroizing::new("test".into())])).is_err());
         assert!(complete("credential-test", Some(vec![])).is_err());
         assert!(complete("credential-test", Some(vec![Zeroizing::new("x".repeat(LIMIT + 1))])).is_err());

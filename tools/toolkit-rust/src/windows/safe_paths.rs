@@ -84,7 +84,7 @@ mod win{
         let _lock=if write{
             use fs2::FileExt;
             use std::fs::{self,OpenOptions};
-            let root=crate::logging::local_data_root()?;
+            let root=crate::paths::local_root()?;
             fs::create_dir_all(&root)?;
             let file=OpenOptions::new().create(true).truncate(false).read(true).write(true).open(root.join("safe-paths.lock"))?;
             FileExt::try_lock_exclusive(&file).context("其他 Toolkit SAFE_PATHS 操作正在執行")?;

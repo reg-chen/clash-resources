@@ -1,7 +1,7 @@
 //! Compatibility with the existing current-user Windows DPAPI profile.
 use anyhow::{ensure, Result};
 use base64::{engine::general_purpose::STANDARD, Engine};
-use zeroize::Zeroizing;
+use zeroize::{Zeroize, Zeroizing};
 
 fn validate(secret: &str) -> Result<()> {
     ensure!(secret.bytes().all(|b| (32..=126).contains(&b)), "Secret 必須是可列印 ASCII 字元。");
@@ -105,4 +105,37 @@ mod tests {
         assert_eq!(unprotect_secret(&encrypted)?.as_str(), "test-secret-32!");
         Ok(())
     }
+}
+
+/// Guard temporary portable backup JSON, including early error paths.
+/// JSON field names are schema/metadata; credential string values are wiped.
+pub(crate) struct SensitiveJson(serde_json::Value);
+impl SensitiveJson {
+    pub(crate) fn new(value: serde_json::Value) -> Self { Self(value) }
+    pub(crate) fn into_value(mut self) -> serde_json::Value { std::mem::take(&mut self.0) }
+}
+impl std::ops::Deref for SensitiveJson {
+    type Target = serde_json::Value;
+    fn deref(&self) -> &Self::Target { &self.0 }
+}
+impl std::ops::DerefMut for SensitiveJson {
+    fn deref_mut(&mut self) -> &mut Self::Target { &mut self.0 }
+}
+fn wipe_json(value: &mut serde_json::Value) {
+    match value {
+        serde_json::Value::String(text) => text.zeroize(),
+        serde_json::Value::Array(items) => items.iter_mut().for_each(wipe_json),
+        serde_json::Value::Object(fields) => fields.values_mut().for_each(wipe_json),
+        _ => {}
+    }
+}
+impl Drop for SensitiveJson {
+    fn drop(&mut self) { wipe_json(&mut self.0); }
+}
+#[cfg(test)]
+#[test]
+fn nested_json_credential_values_are_wiped() {
+    let mut value = serde_json::json!({"accounts":[{"password":"secret"}],"controller":"token"});
+    wipe_json(&mut value);
+    assert_eq!(value, serde_json::json!({"accounts":[{"password":""}],"controller":""}));
 }

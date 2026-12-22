@@ -41,7 +41,7 @@ fn connected_user(service:&ITaskService)->Result<String>{
     Ok(if domain.is_empty()||user.contains('\\'){user}else{format!("{domain}\\{user}")})
 }
 fn lock()->Result<File>{
-    let root=logging::local_data_root()?;
+    let root=crate::paths::local_root()?;
     fs::create_dir_all(&root)?;
     let lock=OpenOptions::new().create(true).truncate(false).read(true).write(true).open(root.join("scheduler.lock"))?;
     FileExt::try_lock_exclusive(&lock).context("其他 Toolkit 排程操作正在執行")?;

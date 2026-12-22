@@ -3,7 +3,7 @@ use anyhow::{ensure,Context,Result};
 use chrono::Local;
 use serde_json::{Map,Value};
 use std::{collections::BTreeMap,fs,path::{Component,Path,PathBuf},time::Instant};
-use crate::{controller::{self,Kind},logging::{self,Capture,LogKind,Sink},settings};
+use crate::{controller::{self,Kind},logging::{Capture,LogKind,Sink},settings};
 use super::{build,compiler,summary,merge::{self,Converter,ExternalConverter},provenance::{self,Fingerprint,STATE,MANIFEST,HASHES},publish::{self,BuildLock},source::{self,Fetcher,Source,HttpFetcher}};
 
 const PROVIDERS:[(&str,&str);4]=[
@@ -232,7 +232,7 @@ pub fn run(profile:Option<Map<String,Value>>,on_message:impl FnMut(&str))->Resul
 
 /// An explicit output directory overrides the profile for this execution only.
 pub fn run_with_output(profile:Option<Map<String,Value>>,out_dir:Option<&Path>,on_message:impl FnMut(&str))->Result<Outcome>{
-    let base=logging::local_data_root()?.join("local-mrs");
+    let base=crate::paths::local_root()?.join("local-mrs");
     fs::create_dir_all(&base)?;
     let _lock=BuildLock::acquire(&base.join("build.lock"))?;
     // Lock before opening (truncating) the shared last-run log.

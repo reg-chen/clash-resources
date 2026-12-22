@@ -3,15 +3,8 @@ use serde_json::{Map, Value};
 use std::{fs, io::Write, path::{Path, PathBuf}};
 use crate::{controller, credentials};
 
-pub fn roaming_root() -> Result<PathBuf> {
-    let base = std::env::var_os("APPDATA").filter(|v| !v.is_empty()).map(PathBuf::from)
-        .or_else(|| dirs::home_dir().map(|p| p.join("AppData").join("Roaming")))
-        .context("Cannot resolve AppData")?;
-    Ok(base.join("reg-chen").join("VPN-Network-Toolkit"))
-}
-
 pub fn profile_path() -> Result<PathBuf> {
-    Ok(roaming_root()?.join("local-mrs.json"))
+    Ok(crate::paths::roaming_root()?.join("local-mrs.json"))
 }
 
 pub fn load_profile(path: &Path) -> Result<Map<String, Value>> {
@@ -50,7 +43,7 @@ pub fn notify_warp(profile: &Map<String, Value>) -> bool {
 }
 
 pub fn settings_path() -> Result<PathBuf> {
-    Ok(roaming_root()?.join("settings.json"))
+    Ok(crate::paths::roaming_root()?.join("settings.json"))
 }
 pub fn load_settings() -> Result<Map<String, Value>> {
     match fs::read(settings_path()?){

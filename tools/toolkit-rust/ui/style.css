@@ -53,8 +53,6 @@ dialog{max-height:calc(100vh - 32px);overflow:auto}
 .source-row label span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .source-row button{flex-shrink:0;padding:4px 8px}
 #provider-auth{flex-wrap:wrap}
-#provider-auth>input{flex:1 1 110px}
-#backup-password-fields{margin-top:10px}
 #mrs>.toolbar{flex-wrap:wrap}
 #source-dialog,#settings-dialog{width:min(650px,92vw)}
 

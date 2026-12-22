@@ -4,7 +4,7 @@ use anyhow::{ensure,Context,Result};
 use chrono::{Datelike,Duration,NaiveDateTime,Timelike};
 use serde::{Deserialize,Serialize};
 use std::path::{Path,PathBuf};
-use crate::logging;
+
 
 #[derive(Clone,Copy,Debug,PartialEq,Eq,Serialize,Deserialize)]
 #[serde(rename_all="lowercase")]
@@ -99,7 +99,7 @@ fn definition(schedule:&Schedule,exe:&Path,user:&str,now:NaiveDateTime)->Result<
 }
 
 pub fn scheduler_executable()->Result<PathBuf>{
-    Ok(logging::local_data_root()?.join("scheduler").join("VPN-Network-Toolkit.exe"))
+    Ok(crate::paths::local_root()?.join("scheduler").join("VPN-Network-Toolkit.exe"))
 }
 #[cfg(windows)]
 mod native;

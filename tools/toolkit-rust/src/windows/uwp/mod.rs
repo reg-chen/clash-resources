@@ -128,7 +128,7 @@ fn backup_stage(path:&Path)->Result<BackupResult>{
 }
 fn require_json(path:&Path)->Result<()>{ensure!(path.extension().and_then(|s|s.to_str()).is_some_and(|s|s.eq_ignore_ascii_case("json")),"請選擇 .json 備份檔。");Ok(())}
 fn private_temp()->Result<tempfile::TempDir>{
-    let root=crate::logging::local_data_root()?.join("uwp");
+    let root=crate::paths::local_root()?.join("uwp");
     fs::create_dir_all(&root)?;Ok(tempfile::Builder::new().prefix("request-").tempdir_in(root)?)
 }
 fn privilege_error(e:&anyhow::Error)->bool{

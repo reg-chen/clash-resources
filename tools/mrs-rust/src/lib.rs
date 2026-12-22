@@ -2,6 +2,8 @@
 //! Only these shared modules are linked; no GUI, provider, scheduler or Windows dependency.
 #[path = "../../toolkit-rust/src/logging.rs"]
 pub mod logging;
+#[path = "../../toolkit-rust/src/paths.rs"]
+pub mod paths;
 #[path = "../../toolkit-rust/src/mrs/domain.rs"]
 pub mod domain;
 #[path = "../../toolkit-rust/src/mrs/ip.rs"]

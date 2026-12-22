@@ -1,4 +1,4 @@
-use anyhow::{Context, Result};
+use anyhow::Result;
 use std::{fs::{self, File, OpenOptions}, io::Write, path::{Path, PathBuf}};
 
 #[derive(Clone, Copy)]
@@ -18,17 +18,8 @@ impl LogKind {
     }
 }
 
-pub fn local_data_root() -> Result<PathBuf> {
-    let base = std::env::var_os("LOCALAPPDATA")
-        .filter(|v| !v.is_empty())
-        .map(PathBuf::from)
-        .or_else(|| dirs::home_dir().map(|p| p.join("AppData").join("Local")))
-        .context("Cannot resolve LocalAppData")?;
-    Ok(base.join("reg-chen").join("VPN-Network-Toolkit"))
-}
-
 pub fn log_path(kind: LogKind) -> Result<PathBuf> {
-    Ok(local_data_root()?.join("logs").join(kind.filename()))
+    Ok(crate::paths::local_root()?.join("logs").join(kind.filename()))
 }
 
 /// Explicit per-operation sink: no process-wide stdout redirection.

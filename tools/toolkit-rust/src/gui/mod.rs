@@ -3,6 +3,8 @@ mod provider;
 mod system;
 mod appearance;
 mod credential_window;
+#[cfg(windows)]
+mod credential_runtime;
 use anyhow::Result;
 use serde::Deserialize;
 use serde_json::{json,Map,Value};
@@ -124,17 +126,17 @@ pub fn run()->Result<()>{
         })
         .invoke_handler(tauri::generate_handler![initial_state,mrs_summary_history,mrs_takeover,save_mrs,build_mrs,schedule_install,schedule_remove,schedule_status,provider::generate_provider,provider::save_provider,provider::account_status,provider::edit_account,provider::forget_account,export_settings,import_settings,protect_source,export_sources,import_sources,pick_path,controller_settings,save_controller,system::doh_preview,system::doh_generate,system::doh_trust,system::uwp_backup,system::uwp_cache_status,system::uwp_refresh,system::uwp_preview,system::uwp_restore,system::uwp_compare,system::uwp_remove_cache,system::uwp_remove_current,appearance::log_layout,appearance::apply_theme,appearance::save_theme,appearance::reveal_window,license_notices,credential_window::credential_ready,credential_window::credential_submit,credential_window::credential_cancel])
         .on_window_event(|window,event|{
-            if window.label()!="main"{
+            if credential_window::is_credential(window.label()){
                 match event {
                     tauri::WindowEvent::CloseRequested{api,..} => {
-                        api.prevent_close();
-                        credential_window::cancel_on_close(window.label());
+                        if credential_window::cancel_on_close(window.label()) { api.prevent_close(); }
                     }
-                    tauri::WindowEvent::Destroyed => credential_window::cancel_on_close(window.label()),
+                    tauri::WindowEvent::Destroyed => { credential_window::cancel_on_close(window.label()); },
                     _=>{}
                 }
                 return;
             }
+            if window.label()!="main" {return;}
             if let tauri::WindowEvent::ThemeChanged(theme)=event{
                 if let Some(webview)=window.get_webview_window(window.label()){
                     let _=appearance::backdrop(&webview,*theme);
