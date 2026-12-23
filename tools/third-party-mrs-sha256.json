@@ -1,7 +1,7 @@
 {
   "ads-antiad": "6df9644be4c3fb515b01da95706e7b2cea086dc3e00cba71cd988e13f1bc9d34",
   "ads-loyalsoldier": "ae02bfb208f3ab150d9dc1137773a01703fd66d96235b7a1f93ea8fb202cedd3",
-  "ads-popup": "94dd218b11f25cfd4e6e33079f8e60900fbbce6c6c51aaed049399a5e89298ce",
+  "ads-popup": "ffba5edafb9d3c078bdad785dee3f60bc8f8e7b16b71d7295aa09c76677786a6",
   "privacy-cname-adguard": "f04ca522a51f325e4e7e3567006483535465a75998d5676ab9dd2698ff576d1a",
   "privacy-native-amazon": "02625cf71ada42e53a7d9ae702175475d6154b32a0148e7fbc693fbec8d7715f",
   "privacy-native-apple": "cb58800d0effe78a4ac52e4cb5490441f4a6f980be0970008625a2d83d614e6a",
@@ -14,13 +14,13 @@
   "privacy-native-vivo": "893fe760641bd3569d92f7f59524c02a860b4ad3f3e1806fd75148bfed6c9b58",
   "privacy-native-winoffice": "efb9f0a07ab824f65b59afc6bba016d8332282fc9da6638d69036c99f497684a",
   "privacy-native-xiaomi": "f666b4fb88789aa3900fc46074ab1125ba4c8f174ebd44cc884bc07394acf902",
-  "security-dyndns": "078bdf92fec58e83dbf2330f949a346d840217f8c57c2f8f503e0d8cb77ed55b",
-  "security-fake": "b1412eacb32211e0f64e6454ef96a005870fef1100dea1dcfca70ecb910743e9",
-  "security-hoster": "d038a8e176fd42aadd0650ae16d00dc86190fc55a641e49cbe57890d5472af08",
+  "security-dyndns": "a7aad28e8caaf711205408e43c06b7b04508804c8ac52035a87a810f31592301",
+  "security-fake": "c99d39fdaed5b82aba216cd21e18bd7759dfcab0948bd9dcb83b1d3a780240e3",
+  "security-hoster": "6630d98c756f5c5d53d0d46cc8ecd162d7e0baea6fdfd7680991ab64020f757f",
   "security-ip-feodo": "7c72fe807208617db78267d93ec45b2ef020c7cbcd2127b271d57a659f300bd8",
-  "security-ip-hagezi": "7139d0d615b8dfc826b8c2ad169268e349ed0abf949d5267f7a2896bc71c286a",
+  "security-ip-hagezi": "5bbf7ec732b3676bd440d941e8e49f6719bb580cfed839a557e0df45d1bb4b4f",
   "security-ip-phishing": "e04cf6bf2f80cdf24c4e4fac2d08d4201e5a7ab52c4b7496364f0bc988f82e93",
-  "security-metamask": "e361ff2c51423520b72522a2be6c778a4359bab35ec6682ac8b1a72cde3ada05",
+  "security-metamask": "998cf80f73e11daa112937736dd9cb936470798df7a676a1b41fba84ca3583c4",
   "security-phishing": "53c31cebc6ff851a23582811267f1aaa8e2612d774b9f67bafd5b6883c1ba00b",
-  "security-threat": "a945933ac657401880804e72c06608b8376e0c4303587da954b8974d04c776e4"
+  "security-threat": "85cbb157cfa32edfc5e515e4580e08bc3fb0027dcdbcd92fc2ad070e5c5a3b56"
 }
