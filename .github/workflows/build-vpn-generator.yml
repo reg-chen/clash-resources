@@ -411,7 +411,7 @@ jobs:
 
           # Stage the release first. A failed upload must not remove the previous release.
           gh release create "$tag" "$files/$exe" "$files/SHA256SUMS" "$files/THIRD_PARTY_LICENSES.txt" "$files/GPL-3.0.txt" "$files/Cargo.lock" \
-            --repo "$repo" --target "$GITHUB_SHA" --title "VPN Network Toolkit (${GITHUB_SHA:0:7})" \
+            --repo "$repo" --target "$GITHUB_SHA" --title "VPN Network Toolkit" \
             --notes-file release-notes.md --draft --latest=false
           gh release edit "$tag" --repo "$repo" --draft=false --latest
           published="$(gh api "repos/$repo/releases/tags/$tag")"
