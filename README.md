@@ -1,5 +1,7 @@
 # clash-resources
 
+[VPN Network Toolkit — 最新 Windows x64 免安裝版](https://github.com/reg-chen/clash-resources/releases/latest/download/VPN-Network-Toolkit.exe)
+
 ## 授權、第三方素材與商標聲明
 
 本儲存庫包含自行維護的程式碼與設定，以及引用、轉換或重新發布的第三方素材。**本儲存庫不適用單一統一授權；第三方內容各依其原始授權條款辦理。** 對第三方素材的引用或修改，不代表取得其著作權或商標權。

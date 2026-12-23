@@ -24,6 +24,8 @@ jobs:
   build-windows:
     outputs:
       build-linux: ${{ steps.scope.outputs.build-linux }}
+      executable-artifact: ${{ steps.uploaded_artifact.outputs.artifact-id }}
+      audit-artifact: ${{ steps.uploaded_audit.outputs.artifact-id }}
     if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.actor == github.repository_owner)
     runs-on: windows-latest
     env:
@@ -163,6 +165,7 @@ jobs:
           if-no-files-found: error
           retention-days: 30
       - name: Upload build audit
+        id: uploaded_audit
         uses: actions/upload-artifact@v7
         with:
           name: VPN-Network-Toolkit-Rust-build-audit
@@ -338,3 +341,97 @@ jobs:
           done
           echo '::error::Could not publish Linux executable without force-pushing.'
           exit 1
+
+  release-toolkit:
+    needs: [build-windows, build-linux]
+    if: ${{ !cancelled() && github.ref == 'refs/heads/main' && needs.build-windows.result == 'success' && (needs.build-linux.result == 'success' || needs.build-linux.result == 'skipped') }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Download exact tested executable
+        uses: actions/download-artifact@v8
+        with:
+          artifact-ids: ${{ needs.build-windows.outputs.executable-artifact }}
+          path: release-files
+      - name: Download matching build audit
+        uses: actions/download-artifact@v8
+        with:
+          artifact-ids: ${{ needs.build-windows.outputs.audit-artifact }}
+          path: build-audit
+      - name: Publish latest successful Toolkit release
+        shell: bash
+        run: |
+          set -euo pipefail
+          files=release-files
+          audit=build-audit
+          exe=VPN-Network-Toolkit.exe
+          tag="toolkit-build-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          repo="$GITHUB_REPOSITORY"
+          test -s "$files/$exe"
+          test -s "$audit/executable.txt"
+          test -s "$audit/Cargo.lock"
+          test -s "$audit/THIRD_PARTY_LICENSES.txt"
+
+          # A manual rerun of old code must not replace a newer published revision.
+          managed="$(gh api --paginate "repos/$repo/releases?per_page=100" --jq '.[] | select(.tag_name | test("^toolkit-build-[0-9]+-[0-9]+$")) | [.tag_name, .draft] | @tsv')"
+          while IFS=$'\t' read -r previous draft; do
+            [[ -n "$previous" && "$draft" == false ]] || continue
+            previous_sha="$(gh api "repos/$repo/commits/$previous" --jq .sha)"
+            relation="$(gh api "repos/$repo/compare/$GITHUB_SHA...$previous_sha" --jq .status)"
+            if [[ "$relation" == ahead || "$relation" == diverged ]]; then
+              echo "::notice::Release $previous is newer or divergent; leaving it in place."
+              exit 0
+            fi
+          done <<< "$managed"
+
+          # Match the executable against the hash recorded by the Windows smoke test.
+          expected="$(sed -nE 's/^.*SHA256: ([0-9A-Fa-f]{64}).*$/\1/p' "$audit/executable.txt" | tr 'A-F' 'a-f')"
+          [[ "$expected" =~ ^[0-9a-f]{64}$ ]]
+          actual="$(sha256sum "$files/$exe" | cut -d ' ' -f1)"
+          [[ "$actual" == "$expected" ]]
+          printf '%s  %s\n' "$actual" "$exe" > "$files/SHA256SUMS"
+          cp "$audit/Cargo.lock" "$files/Cargo.lock"
+          cp "$audit/THIRD_PARTY_LICENSES.txt" "$files/THIRD_PARTY_LICENSES.txt"
+          gh api "repos/$repo/contents/docs/licenses/GPL-3.0.txt?ref=$GITHUB_SHA" --jq .content | base64 -d > "$files/GPL-3.0.txt"
+          test -s "$files/GPL-3.0.txt"
+
+          cat > release-notes.md <<EOF
+          Windows x64 portable build / Windows x64 免安裝版
+
+          - Source commit / 原始碼: [${GITHUB_SHA}](https://github.com/$repo/tree/$GITHUB_SHA)
+          - Build and test record / 建置與測試: [Actions #${GITHUB_RUN_NUMBER}](https://github.com/$repo/actions/runs/$GITHUB_RUN_ID)
+          - SHA256SUMS: executable checksum / 執行檔雜湊
+          - THIRD_PARTY_LICENSES.txt and GPL-3.0.txt: license notices / 授權聲明
+          - Cargo.lock: exact build lockfile; place in tools/toolkit-rust/ / 本次建置鎖定檔
+          EOF
+
+          # Stage the release first. A failed upload must not remove the previous release.
+          gh release create "$tag" "$files/$exe" "$files/SHA256SUMS" "$files/THIRD_PARTY_LICENSES.txt" "$files/GPL-3.0.txt" "$files/Cargo.lock" \
+            --repo "$repo" --target "$GITHUB_SHA" --title "VPN Network Toolkit (${GITHUB_SHA:0:7})" \
+            --notes-file release-notes.md --draft --latest=false
+          gh release edit "$tag" --repo "$repo" --draft=false --latest
+          published="$(gh api "repos/$repo/releases/tags/$tag")"
+          jq -e --arg tag "$tag" --arg exe "$exe" --arg digest "sha256:$actual" '
+            .tag_name == $tag and .draft == false and .prerelease == false and
+            ([.assets[] | select(.state == "uploaded" and .size > 0) | .name] | sort) ==
+              ([$exe,"SHA256SUMS","THIRD_PARTY_LICENSES.txt","GPL-3.0.txt","Cargo.lock"] | sort) and
+            ([.assets[] | select(.name == $exe) | .digest][0] | . == null or . == $digest)
+          ' <<< "$published" >/dev/null
+          [[ "$(gh api "repos/$repo/releases/latest" --jq .tag_name)" == "$tag" ]]
+          [[ "$(gh api "repos/$repo/commits/$tag" --jq .sha)" == "$GITHUB_SHA" ]]
+
+          # Only delete Toolkit releases from this workflow's reserved namespace.
+          # Unrelated releases/tags are never touched.
+          while IFS=$'\t' read -r previous draft; do
+            [[ -n "$previous" && "$previous" != "$tag" ]] || continue
+            if [[ "$draft" == true ]]; then
+              # An unpublished draft may not have created a Git tag yet.
+              gh release delete "$previous" --repo "$repo" --yes
+            else
+              gh release delete "$previous" --repo "$repo" --cleanup-tag --yes
+            fi
+          done <<< "$managed"
