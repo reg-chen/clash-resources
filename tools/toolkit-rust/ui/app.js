@@ -173,7 +173,7 @@ function toggleInterval(){
 async function refreshSchedule(){
   try{
     const rows=await invoke("schedule_status");
-    const name=task==="mrs"?"Clash Local MRS Refresh":"Clash WARP Refresh";
+    const name={mrs:"Clash Local MRS Refresh",warp:"Clash WARP Refresh",warp_network:"Clash WARP Network Refresh"}[task];
     const row=rows.find(x=>x.name===name);
     const status=$("schedule-status");
     status.textContent=!row?.installed?"尚未安裝":("已安裝 · "+(["未知","停用","排隊中","就緒","執行中"][row.state]??row.state)+" · Last result: "+(row.last_result??"—")+"\n"+(row.executable_matches?"排程 EXE 與目前版本一致":"排程 EXE 路徑或內容不同，請更新"));
@@ -181,11 +181,15 @@ async function refreshSchedule(){
   }catch(e){$("schedule-status").textContent="狀態查詢失敗："+e}
 }
 async function openSchedule(kind){
-  task=kind;$("schedule-title").textContent=(kind==="mrs"?"MRS":"WARP")+" 工作排程";
+  task=kind;$("schedule-title").textContent=(kind==="mrs"?"MRS":kind==="warp_network"?"WARP 網路變更":"WARP")+" 工作排程";
   $("schedule-fields").replaceChildren();$("schedule-result").textContent="";$("schedule-status").textContent="查詢中";
   if(kind==="mrs"){
     field("執行頻率（小時）","schedule-hours","number",state.mrs.hours??2,{min:1,max:744,required:true});
     $("schedule-hint").textContent="每 24 小時：03:20；其他間隔從下一個 :32 開始。輸出目錄沿用 MRS 設定。";
+  }else if(kind==="warp_network"){
+    field("WAN IP 檢查間隔（分鐘）","schedule-minutes","number",state.warp_network_schedule?.poll_minutes??15,{min:0,max:1440,required:true});
+    field("輸出目錄","schedule-dir","text",state.warp_network_schedule?.out_dir||$("warp-dir").value.trim()||"P:\\Clash",{required:true});
+    $("schedule-hint").textContent="登入、網路連線變更後檢查 Wi-Fi 設定檔及直連 IPv4；0 = 不定期檢查 WAN IP。首次建立基準時重新生成。";
   }else{
     const mode=field("執行頻率","schedule-mode","select","");
     for(const [value,label] of [["monthly","每月 5、10、15、20、25、30 日（預設）"],["interval","每 N 天"]]){const option=new Option(label,value);mode.add(option)}
@@ -206,11 +210,14 @@ $("schedule-form").onsubmit=event=>{
       const form=mrsForm($("schedule-hours").value);
       const confirmed_root=await confirmTakeover(form);
       request={task,form,confirmed_root};
+    }else if(task==="warp_network"){
+      request={task,out_dir:$("schedule-dir").value.trim(),poll_minutes:Number($("schedule-minutes").value)};
     }else{
       request={task,out_dir:$("schedule-dir").value.trim(),mode:$("schedule-mode").value,time:$("schedule-time").value,interval_days:$("schedule-mode").value==="interval"?Number($("schedule-days").value):5};
     }
     const result=await invoke("schedule_install",{request});
     if(task==="mrs")state.mrs.hours=request.form.hours;
+    else if(task==="warp_network"){state.warp_network_schedule={out_dir:request.out_dir,poll_minutes:request.poll_minutes}}
     else{state.warp_schedule={mode:request.mode,time:request.time,interval:request.interval_days};$("warp-dir").value=request.out_dir;storeProvider()}
     $("schedule-result").textContent=result;await refreshSchedule();
   });
@@ -271,6 +278,7 @@ function refreshProvider(){
   for(const id of ["provider-udp","provider-tcp"])$(id).disabled=busy||!$("provider-ov").checked;
   document.querySelectorAll('[data-kind="zip"]').forEach(b=>b.disabled=busy||!$("provider-ov").checked);
   $("warp-schedule").disabled=busy||!warp;
+  $("warp-network-schedule").hidden=!warp;$("warp-network-schedule").disabled=busy||!warp;
   const account=providerAccounts[activeProvider]??{};
   $("provider-credential-status").textContent=account.saved?"已儲存":account.session?"本次已設定":"未設定";
   $("provider-credential-edit").disabled=busy||warp;

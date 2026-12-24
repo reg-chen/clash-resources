@@ -19,6 +19,8 @@ struct Args{
     warp:bool,
     #[arg(long)]
     mrs:bool,
+    #[arg(long,requires="warp",help="Regenerate WARP only when network identity changes")]
+    warp_network:bool,
     #[arg(long,help="Override the output directory for this run")]
     out_dir:Option<PathBuf>,
     #[arg(long,conflicts_with="mrs",value_parser=positive_timeout)]
@@ -58,7 +60,9 @@ fn main()->std::process::ExitCode{
     let args=Args::parse();
     let code=if args.mrs{mrs::local::run_cli(args.out_dir.as_deref())}else{
         let root=args.out_dir.unwrap_or_else(||PathBuf::from(r"P:\Clash"));
-        warp::run_warp_cli(&root,Duration::from_secs_f64(args.timeout.unwrap_or(15.0)),args.log_file.as_deref())
+        let timeout=Duration::from_secs_f64(args.timeout.unwrap_or(15.0));
+        if args.warp_network{warp::run_warp_network_cli(&root,timeout,args.log_file.as_deref())}
+        else{warp::run_warp_cli(&root,timeout,args.log_file.as_deref())}
     };
     std::process::ExitCode::from(code as u8)
 }

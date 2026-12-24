@@ -38,8 +38,7 @@ struct Addresses { v4: String }
 struct Account { ttl: Option<Value> }
 
 pub fn register(public_key: &str, timeout: Duration) -> Result<Registration> {
-    let client = reqwest::blocking::Client::builder()
-        .timeout(timeout)
+    let client = super::network::direct_ipv4_client(timeout)
         .user_agent("curl/8.10.1")
         .build()?;
     let response = client.post(API_URL).json(&json!({

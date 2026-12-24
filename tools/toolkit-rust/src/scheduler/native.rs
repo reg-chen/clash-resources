@@ -1,4 +1,4 @@
-//! Task Scheduler COM adapter. Keep the shared executable and both task states
+//! Task Scheduler COM adapter. Keep the shared executable and all task states
 //! consistent with the registration transaction, even if registration fails.
 use super::*;
 use crate::{mrs::provenance::file_digest,windows::native::{Apartment,wide,win}};
@@ -17,7 +17,7 @@ use windows::{
     },
 };
 use windows_sys::Win32::Storage::FileSystem::ReplaceFileW;
-const TASKS:[Task;2]=[Task::Mrs,Task::Warp];
+const TASKS:[Task;3]=[Task::Mrs,Task::Warp,Task::WarpNetwork];
 
 fn worker<T:Send+'static>(f:impl FnOnce()->Result<T>+Send+'static)->Result<T>{
     std::thread::spawn(move||{
@@ -321,7 +321,9 @@ mod tests{
             for schedule in [Schedule::Mrs{hours:7},Schedule::Mrs{hours:24},
                 Schedule::Warp{out_dir:std::env::temp_dir(),mode:WarpMode::Monthly,time:"03:00".into(),interval_days:1},
                 Schedule::Warp{out_dir:std::env::temp_dir(),mode:WarpMode::Daily,time:"03:00".into(),interval_days:1},
-                Schedule::Warp{out_dir:std::env::temp_dir(),mode:WarpMode::Interval,time:"03:00".into(),interval_days:9}]{
+                Schedule::Warp{out_dir:std::env::temp_dir(),mode:WarpMode::Interval,time:"03:00".into(),interval_days:9},
+                Schedule::WarpNetwork{out_dir:std::env::temp_dir(),poll_minutes:15},
+                Schedule::WarpNetwork{out_dir:std::env::temp_dir(),poll_minutes:0}]{
                 let definition=unsafe{service.NewTask(0)?};
                 unsafe{definition.SetXmlText(&BSTR::from(super::super::definition(&schedule,&exe,&user,now)?.as_str()))?;}
             }

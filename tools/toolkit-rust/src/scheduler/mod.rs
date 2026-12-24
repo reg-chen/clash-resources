@@ -8,10 +8,10 @@ use std::path::{Path,PathBuf};
 
 #[derive(Clone,Copy,Debug,PartialEq,Eq,Serialize,Deserialize)]
 #[serde(rename_all="lowercase")]
-pub enum Task{Mrs,Warp}
+pub enum Task{Mrs,Warp,#[serde(rename="warp_network")] WarpNetwork}
 impl Task{
     pub const fn name(self)->&'static str{
-        match self{Self::Mrs=>"Clash Local MRS Refresh",Self::Warp=>"Clash WARP Refresh"}
+        match self{Self::Mrs=>"Clash Local MRS Refresh",Self::Warp=>"Clash WARP Refresh",Self::WarpNetwork=>"Clash WARP Network Refresh"}
     }
 }
 #[derive(Clone,Copy,Debug,PartialEq,Eq,Serialize,Deserialize)]
@@ -21,9 +21,10 @@ pub enum WarpMode{Monthly,Daily,Interval}
 pub enum Schedule{
     Mrs{hours:u32},
     Warp{out_dir:PathBuf,mode:WarpMode,time:String,interval_days:u32},
+    WarpNetwork{out_dir:PathBuf,poll_minutes:u32},
 }
 impl Schedule{
-    fn task(&self)->Task{match self{Self::Mrs{..}=>Task::Mrs,Self::Warp{..}=>Task::Warp}}
+    fn task(&self)->Task{match self{Self::Mrs{..}=>Task::Mrs,Self::Warp{..}=>Task::Warp,Self::WarpNetwork{..}=>Task::WarpNetwork}}
     fn arguments(&self)->Result<String>{
         match self{
             Self::Mrs{hours}=>{
@@ -33,12 +34,20 @@ impl Schedule{
             Self::Warp{out_dir,time,interval_days,..}=>{
                 ensure!((1..=365).contains(interval_days),"排程間隔天數必須為 1 至 365 的整數。");
                 ensure!(valid_clock(time),"Invalid HH:mm time");
-                let path=out_dir.to_str().context("Invalid output directory encoding")?;
-                ensure!(!path.trim().is_empty() && !path.contains(['"','\0','\r','\n']),"請選擇有效的輸出目錄。");
-                Ok(format!("--warp --out-dir {}",crate::windows::elevation::quote_arg(path)))
+                warp_arguments(out_dir,false)
+            }
+            Self::WarpNetwork{out_dir,poll_minutes}=>{
+                ensure!(out_dir.is_absolute(),"請指定絕對輸出目錄");
+                ensure!(*poll_minutes<=1440,"WAN 檢查間隔必須為 0–1440 分鐘");
+                warp_arguments(out_dir,true)
             }
         }
     }
+}
+fn warp_arguments(out_dir:&Path,conditional:bool)->Result<String>{
+    let path=out_dir.to_str().context("Invalid output directory encoding")?;
+    ensure!(!path.trim().is_empty()&&!path.contains(['"','\0','\r','\n']),"請選擇有效的輸出目錄。");
+    Ok(format!("--warp {}--out-dir {}",if conditional{"--warp-network "}else{""},crate::windows::elevation::quote_arg(path)))
 }
 fn valid_clock(time:&str)->bool{
     let bytes=time.as_bytes();
@@ -88,12 +97,22 @@ fn definition(schedule:&Schedule,exe:&Path,user:&str,now:NaiveDateTime)->Result<
             };
             ("Update WARP WireGuard provider using VPN-Network-Toolkit.exe","PT15M",format!("<CalendarTrigger><StartBoundary>{start}</StartBoundary><Enabled>true</Enabled>{calendar}</CalendarTrigger>"))
         }
+        Schedule::WarpNetwork{poll_minutes,..}=>{
+            let query=xml_text(r#"<QueryList><Query Id="0" Path="Microsoft-Windows-NetworkProfile/Operational"><Select Path="Microsoft-Windows-NetworkProfile/Operational">*[System[EventID=10000]]</Select></Query></QueryList>"#)?;
+            let mut triggers=format!("<LogonTrigger><Enabled>true</Enabled><UserId>{user}</UserId><Delay>PT30S</Delay></LogonTrigger><EventTrigger><Enabled>true</Enabled><Subscription>{query}</Subscription><Delay>PT30S</Delay></EventTrigger>");
+            if *poll_minutes>0{
+                let start=boundary(now.checked_add_signed(Duration::minutes(1)).context("Invalid next WARP network check")?);
+                triggers.push_str(&format!("<TimeTrigger><Repetition><Interval>PT{poll_minutes}M</Interval></Repetition><StartBoundary>{start}</StartBoundary><Enabled>true</Enabled></TimeTrigger>"));
+            }
+            ("Check network changes before updating WARP","PT5M",triggers)
+        }
     };
+    let network_available=if matches!(schedule,Schedule::WarpNetwork{..}){"<RunOnlyIfNetworkAvailable>true</RunOnlyIfNetworkAvailable>"}else{""};
     Ok(format!(r#"<Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
 <RegistrationInfo><Description>{description}</Description></RegistrationInfo>
 <Triggers>{trigger}</Triggers>
 <Principals><Principal id="Author"><UserId>{user}</UserId><LogonType>InteractiveToken</LogonType><RunLevel>LeastPrivilege</RunLevel></Principal></Principals>
-<Settings><MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy><DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries><StopIfGoingOnBatteries>false</StopIfGoingOnBatteries><StartWhenAvailable>true</StartWhenAvailable><Enabled>true</Enabled><ExecutionTimeLimit>{limit}</ExecutionTimeLimit></Settings>
+<Settings><MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy><DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries><StopIfGoingOnBatteries>false</StopIfGoingOnBatteries><StartWhenAvailable>true</StartWhenAvailable>{network_available}<Enabled>true</Enabled><ExecutionTimeLimit>{limit}</ExecutionTimeLimit></Settings>
 <Actions Context="Author"><Exec><Command>{exe_text}</Command><Arguments>{args}</Arguments><WorkingDirectory>{directory}</WorkingDirectory></Exec></Actions>
 </Task>"#))
 }
@@ -113,7 +132,11 @@ pub fn install(schedule:&Schedule)->Result<String>{
 }
 pub fn remove(task:Task)->Result<String>{
     #[cfg(windows)]
-    {native::remove(task)}
+    {
+        let result=native::remove(task)?;
+        if task==Task::WarpNetwork{crate::providers::warp::clear_network_state()?;}
+        Ok(result)
+    }
     #[cfg(not(windows))]
     {let _=task;anyhow::bail!("工作排程器僅支援 Windows")}
 }
@@ -176,6 +199,13 @@ mod tests{
         let monthly=definition(&monthly,path,"TEST\\User",now)?;
         for day in [5,10,15,20,25,30]{assert!(monthly.contains(&format!("<Day>{day}</Day>")));}
         assert!(monthly.contains("2026-12-18T03:00:00"));
+        let out=std::env::temp_dir();
+        let check=Schedule::WarpNetwork{out_dir:out.clone(),poll_minutes:15};
+        assert_eq!(check.arguments()?,format!("--warp --warp-network --out-dir {}",crate::windows::elevation::quote_arg(out.to_str().unwrap())));
+        let check=definition(&check,path,"TEST\\User",now)?;
+        assert!(check.contains("EventID=10000")&&check.contains("<LogonTrigger>")&&check.contains("<Interval>PT15M</Interval>"));
+        let off=definition(&Schedule::WarpNetwork{out_dir:out,poll_minutes:0},path,"TEST\\User",now)?;
+        assert!(!off.contains("<TimeTrigger>"));
         Ok(())
     }
 }

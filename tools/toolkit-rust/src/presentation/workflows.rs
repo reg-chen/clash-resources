@@ -39,7 +39,7 @@ pub fn initial_state()->Result<Value>{
         "catalog":catalog,
         "provider":config.get("provider"),"providers":providers,
         "theme":settings::theme(&config),
-        "warp_schedule":config.get("warp_schedule"),
+        "warp_schedule":config.get("warp_schedule"),"warp_network_schedule":config.get("warp_network_schedule"),
         "doh":{"cert_root":config.get("doh").and_then(|d|d.get("cert_root")).and_then(Value::as_str).map(str::to_owned).unwrap_or_else(||crate::paths::roaming_base().ok().map(|p|p.join("mihomo-party/work").to_string_lossy().into_owned()).unwrap_or_default()),"host":config.get("doh").and_then(|d|d.get("host")).and_then(Value::as_str).unwrap_or("127.0.0.1")}
     }))
 }
@@ -69,7 +69,9 @@ pub fn build_mrs(form:&MrsSettings,confirmed_root:Option<&str>,emit:impl FnMut(&
 #[serde(tag="task",rename_all="lowercase")]
 pub enum ScheduleForm{
     Mrs{form:MrsSettings,confirmed_root:Option<String>},
-    Warp{out_dir:PathBuf,mode:scheduler::WarpMode,time:String,interval_days:u32}
+    Warp{out_dir:PathBuf,mode:scheduler::WarpMode,time:String,interval_days:u32},
+    #[serde(rename="warp_network")]
+    WarpNetwork{out_dir:PathBuf,poll_minutes:u32}
 }
 pub fn schedule_install(request:ScheduleForm)->Result<String>{
     match request{
@@ -77,6 +79,13 @@ pub fn schedule_install(request:ScheduleForm)->Result<String>{
             let profile=profile_with(&form,confirmed_root.as_deref(),true)?;
             settings::write_json(&settings::profile_path()?,&profile)?;
             scheduler::install(&scheduler::Schedule::Mrs{hours:form.hours})
+        },
+        ScheduleForm::WarpNetwork{out_dir,poll_minutes}=>{
+            let result=scheduler::install(&scheduler::Schedule::WarpNetwork{out_dir:out_dir.clone(),poll_minutes})?;
+            let mut config=settings::load_settings()?;
+            config.insert("warp_network_schedule".into(),json!({"out_dir":out_dir,"poll_minutes":poll_minutes}));
+            settings::save_settings(&config)?;
+            Ok(result)
         },
         ScheduleForm::Warp{out_dir,mode,time,interval_days}=>{
             let result=scheduler::install(&scheduler::Schedule::Warp{out_dir:out_dir.clone(),mode,time:time.clone(),interval_days})?;

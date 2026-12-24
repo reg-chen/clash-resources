@@ -102,6 +102,11 @@ fn portable_settings(config:&Map<String,Value>)->Result<Map<String,Value>>{
         if let Some(host)=d.get("host").and_then(Value::as_str){let host=doh::normalize_host(host)?;d.insert("host".into(),json!(host));}
         result.insert("doh".into(),Value::Object(d));
     }
+    if let Some(w)=config.get("warp_network_schedule"){
+        let poll=w["poll_minutes"].as_u64().filter(|v|*v<=1440).context("Invalid WARP network check interval")?;
+        let out_dir=w["out_dir"].as_str().filter(|v|!v.trim().is_empty()).context("Invalid WARP network output directory")?;
+        result.insert("warp_network_schedule".into(),json!({"out_dir":out_dir,"poll_minutes":poll}));
+    }
     if let Some(w)=config.get("warp_schedule") {
         let mode=w["mode"].as_str().filter(|s|matches!(*s,"monthly"|"daily"|"interval")).context("Invalid WARP schedule mode")?;
         let time=w["time"].as_str().context("Invalid WARP schedule time")?;

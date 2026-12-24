@@ -5,7 +5,7 @@ fn headless_help_and_invalid_arguments(){
     assert!(Command::new(exe).arg("--help").status().unwrap().success());
     #[cfg(not(feature="gui"))]
     assert_eq!(Command::new(exe).status().unwrap().code(),Some(2));
-    for args in [vec!["--mrs","--warp"],vec!["--mrs","--timeout","15"],vec!["--mrs","--log-file","test.log"],vec!["--warp","--timeout","NaN"],vec!["--warp","--timeout","-1"]]{
+    for args in [vec!["--mrs","--warp"],vec!["--warp-network"],vec!["--mrs","--warp-network"],vec!["--mrs","--timeout","15"],vec!["--mrs","--log-file","test.log"],vec!["--warp","--timeout","NaN"],vec!["--warp","--timeout","-1"]]{
         assert_eq!(Command::new(exe).args(&args).status().unwrap().code(),Some(2),"{args:?}");
     }
 }
