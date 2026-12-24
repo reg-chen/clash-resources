@@ -7,4 +7,3 @@ pub mod elevation;
 pub mod safe_paths;
 pub mod uwp;
 pub mod dialogs;
-pub(crate) mod network;

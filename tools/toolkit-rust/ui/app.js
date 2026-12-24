@@ -189,7 +189,7 @@ async function openSchedule(kind){
   }else if(kind==="warp_network"){
     field("WAN IP 檢查間隔（分鐘）","schedule-minutes","number",state.warp_network_schedule?.poll_minutes??15,{min:0,max:1440,required:true});
     field("輸出目錄","schedule-dir","text",state.warp_network_schedule?.out_dir||$("warp-dir").value.trim()||"P:\\Clash",{required:true});
-    $("schedule-hint").textContent="登入、網路連線變更後檢查 Wi-Fi 設定檔及直連 IPv4；0 = 不定期檢查 WAN IP。首次建立基準時重新生成。";
+    $("schedule-hint").textContent="登入、網路連線變更後檢查直連公網 IPv4；僅 IP 改變時重新生成。0 = 不定期檢查。首次建立基準時重新生成。";
   }else{
     const mode=field("執行頻率","schedule-mode","select","");
     for(const [value,label] of [["monthly","每月 5、10、15、20、25、30 日（預設）"],["interval","每 N 天"]]){const option=new Option(label,value);mode.add(option)}

@@ -1,12 +1,12 @@
 //! WARP network identity and local-only last successful generation state.
-//! No raw Wi-Fi profile name or public IP is stored or logged.
+//! No raw public IPv4 is stored or logged.
 use anyhow::{ensure,Context,Result};
 use serde::{Deserialize,Serialize};
 use sha2::{Digest,Sha256};
 use std::{fs,io::Read,net::{IpAddr,Ipv4Addr},path::{Path,PathBuf},time::Duration};
 
 #[derive(Debug,Clone,PartialEq,Eq,Serialize,Deserialize)]
-pub(super) struct Fingerprint{wifi:String,wan:String}
+pub(super) struct Fingerprint{wan:String}
 #[derive(Debug,Serialize,Deserialize)]
 pub(super) struct State{pub output_id:String,pub fingerprint:Fingerprint,pub pending_controller:bool}
 fn digest(bytes:&[u8])->String{format!("{:x}",Sha256::digest(bytes))}
@@ -21,14 +21,13 @@ fn trace_ip(trace:&str)->Result<Ipv4Addr>{
     ip.parse().context("Cloudflare trace 未回傳 IPv4")
 }
 pub(super) fn snapshot(timeout:Duration)->Result<Fingerprint>{
-    let profiles=crate::windows::network::wifi_profiles()?;
     let response=direct_ipv4_client(timeout).redirect(reqwest::redirect::Policy::none()).build()?
         .get("https://www.cloudflare.com/cdn-cgi/trace").send()?.error_for_status()?;
     let mut bytes=Vec::new();
     response.take(8193).read_to_end(&mut bytes)?;
     ensure!(bytes.len()<=8192,"Cloudflare trace 回應過大");
     let ip=trace_ip(std::str::from_utf8(&bytes)?)?;
-    Ok(Fingerprint{wifi:digest(&serde_json::to_vec(&profiles)?),wan:digest(ip.to_string().as_bytes())})
+    Ok(Fingerprint{wan:digest(ip.to_string().as_bytes())})
 }
 pub(super) fn output_id(out_dir:&Path)->Result<String>{
     // Match configured output paths before creation; no network identity in roaming settings.
@@ -57,15 +56,21 @@ pub(super) fn needs_refresh(previous:Option<&State>,output_id:&str,now:&Fingerpr
 #[cfg(test)]
 mod tests{
     use super::*;
-    fn fp(wifi:&str,wan:&str)->Fingerprint{Fingerprint{wifi:wifi.into(),wan:wan.into()}}
+    fn fp(wan:&str)->Fingerprint{Fingerprint{wan:wan.into()}}
     #[test]fn change_policy(){
-        let state=State{output_id:"root".into(),fingerprint:fp("a","1"),pending_controller:false};
-        assert!(!needs_refresh(Some(&state),"root",&fp("a","1"),true));
-        assert!(needs_refresh(Some(&state),"root",&fp("b","1"),true));
-        assert!(needs_refresh(Some(&state),"root",&fp("a","2"),true));
-        assert!(needs_refresh(None,"root",&fp("a","1"),true));
-        assert!(needs_refresh(Some(&state),"root",&fp("a","1"),false));
-        assert!(needs_refresh(Some(&state),"other",&fp("a","1"),true));
+        let state=State{output_id:"root".into(),fingerprint:fp("1"),pending_controller:false};
+        assert!(!needs_refresh(Some(&state),"root",&fp("1"),true));
+        assert!(needs_refresh(Some(&state),"root",&fp("2"),true));
+        assert!(needs_refresh(None,"root",&fp("1"),true));
+        assert!(needs_refresh(Some(&state),"root",&fp("1"),false));
+        assert!(needs_refresh(Some(&state),"other",&fp("1"),true));
+    }
+    #[test]fn previous_state_ignores_wifi_profile()->Result<()>{
+        let previous:State=serde_json::from_str(r#"{"output_id":"root","fingerprint":{"wifi":"obsolete","wan":"1"},"pending_controller":true}"#)?;
+        assert!(!needs_refresh(Some(&previous),"root",&fp("1"),true));
+        assert!(previous.pending_controller);
+        assert!(serde_json::to_value(&previous)?["fingerprint"].get("wifi").is_none());
+        Ok(())
     }
     #[test]fn trace_validation()->Result<()>{
         assert_eq!(trace_ip("ip=192.0.2.1\nwarp=off\n")?,Ipv4Addr::new(192,0,2,1));
