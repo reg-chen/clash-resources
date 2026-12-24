@@ -19,7 +19,7 @@ struct Args{
     warp:bool,
     #[arg(long)]
     mrs:bool,
-    #[arg(long,requires="warp",help="Regenerate WARP only when network identity changes")]
+    #[arg(long,requires="warp",conflicts_with="mrs",help="Regenerate WARP only when network identity changes")]
     warp_network:bool,
     #[arg(long,help="Override the output directory for this run")]
     out_dir:Option<PathBuf>,
