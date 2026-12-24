@@ -21,11 +21,11 @@
       "output_paths": [
         "rules/ads/mrs/combined.mrs"
       ],
-      "pinned_source_url": "https://raw.githubusercontent.com/Loyalsoldier/clash-rules/30fbf8585645132258e97196428d88d73ec7d87e/reject.txt",
-      "source_commit_sha": "30fbf8585645132258e97196428d88d73ec7d87e",
-      "source_commit_url": "https://github.com/Loyalsoldier/clash-rules/commit/30fbf8585645132258e97196428d88d73ec7d87e",
-      "source_sha256": "2555ef747899cbc81d59a46139a0222a0693b697f42b2b7e2b2838c957e31c61",
-      "source_size_bytes": 6320968,
+      "pinned_source_url": "https://raw.githubusercontent.com/Loyalsoldier/clash-rules/7c78f00d290014137c981593f9b02fd6fa64d42c/reject.txt",
+      "source_commit_sha": "7c78f00d290014137c981593f9b02fd6fa64d42c",
+      "source_commit_url": "https://github.com/Loyalsoldier/clash-rules/commit/7c78f00d290014137c981593f9b02fd6fa64d42c",
+      "source_sha256": "0d6ee1b61e72ba7a9e6095b7cf93e510af0c4c08a7716747ab12b2929d3c102e",
+      "source_size_bytes": 6331125,
       "source_snapshot_path": "sources/mrs/ads-loyalsoldier.yaml",
       "source_url": "https://raw.githubusercontent.com/Loyalsoldier/clash-rules/release/reject.txt"
     },
@@ -360,8 +360,8 @@
     },
     {
       "path": "rules/ads/mrs/combined.mrs",
-      "sha256": "bf41837ba529c5bc5df560f6172b3a165c9254f3cda6e3a9e0832ea0e80c086c",
-      "size_bytes": 2432835
+      "sha256": "8011d21ac1cbcb705dc8dabc12ff13800c1d83ddc02d98c225fffff2ff75bb8f",
+      "size_bytes": 2485393
     },
     {
       "path": "rules/privacy/mrs/combined.mrs",
