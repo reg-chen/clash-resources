@@ -52,12 +52,14 @@ pub fn load_settings() -> Result<Map<String, Value>> {
         Err(e)=>Err(e.into())
     }
 }
+pub(crate) fn required_output_directory<'a>(value:Option<&'a Value>,name:&str)->Result<&'a str>{
+    value.and_then(Value::as_str).map(str::trim).filter(|s|!s.is_empty())
+        .with_context(||format!("尚未設定 {name} 輸出目錄。請開啟 VPN Network Toolkit 完成初次設定，或使用 --out-dir 指定本次輸出目錄。"))
+}
 pub fn configured_warp_output()->Result<PathBuf>{
     let config=load_settings()?;
-    let path=config.get("providers").and_then(|p|p.get("warp")).and_then(|p|p.get("out_dir"))
-        .and_then(Value::as_str).map(str::trim).filter(|s|!s.is_empty())
-        .context("請先設定 WARP 輸出目錄，或指定 --out-dir。")?;
-    Ok(PathBuf::from(path))
+    let value=config.get("providers").and_then(|p|p.get("warp")).and_then(|p|p.get("out_dir"));
+    Ok(PathBuf::from(required_output_directory(value,"WARP")?))
 }
 pub fn write_json(path:&Path,data:&Map<String,Value>)->Result<()>{
     let dir=path.parent().context("Settings directory missing")?;
@@ -88,6 +90,19 @@ pub fn save_controller_settings(path: &Path, mrs: bool, warp: bool, url: &str, s
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn missing_output_directory_reports_how_to_configure() -> Result<()> {
+        let blank=Value::String("  ".into());
+        for name in ["MRS","WARP"] {
+            for value in [None,Some(&Value::Null),Some(&blank)]{
+                let message=required_output_directory(value,name).unwrap_err().to_string();
+                assert!(message.contains(name)&&message.contains("初次設定")&&message.contains("--out-dir"));
+            }
+        }
+        let set=Value::String(" P:\\Clash ".into());
+        assert_eq!(required_output_directory(Some(&set),"MRS")?,r"P:\Clash");
+        Ok(())
+    }
     #[test]
     fn defaults_and_legacy_keys() -> Result<()> {
         let d = tempfile::tempdir()?;

@@ -84,7 +84,12 @@ fn run_cli(out_dir:Option<&Path>,timeout:Duration,log_file:Option<&Path>,conditi
     };
     let root=match root{
         Ok(root)=>root,
-        Err(e)=>{let _=log.emit(&format!("[ERROR] {e}"));return 2;}
+        Err(e)=>{
+            let message=format!("[ERROR] {e:#}");
+            let _=log.emit(&message);
+            eprintln!("{message}");
+            return 2;
+        }
     };
     let result=if conditional{check_network(&root,timeout,&mut log)}else{generate_warp(&root,timeout,&mut log).map(Some)};
     match result{

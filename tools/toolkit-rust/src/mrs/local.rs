@@ -90,8 +90,7 @@ pub fn validate_with_output(profile:&Map<String,Value>,out_dir:Option<&Path>)->R
             None=>path.to_owned(),
         },
         None=>{
-            let value=profile.get("directory").and_then(Value::as_str)
-                .filter(|v|!v.trim().is_empty()).context("請選擇本機輸出目錄。")?;
+            let value=settings::required_output_directory(profile.get("directory"),"MRS")?;
             compiler::expand_home(value)
         }
     };
@@ -279,8 +278,10 @@ pub fn run_cli(out_dir:Option<&Path>)->i32{
     match run_with_output(None,out_dir,|_|{}){
         Ok(outcome) if outcome.pending.is_empty()=>0,
         Ok(_)=>3,
-        Err(e) if e.chain().any(|cause|cause.is::<std::io::Error>())=>2,
-        Err(_)=>1,
+        Err(e)=>{
+            eprintln!("Local MRS failed: {e:#}");
+            if e.chain().any(|cause|cause.is::<std::io::Error>()){2}else{1}
+        },
     }
 }
 
