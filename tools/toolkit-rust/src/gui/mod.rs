@@ -26,6 +26,10 @@ async fn blocking<T:Send+'static>(work:impl FnOnce()->Result<T>+Send+'static)->R
 async fn initial_state()->Reply<Value>{
     blocking(workflows::initial_state).await
 }
+#[tauri::command]
+async fn mark_output_prompt_seen()->Reply<()>{blocking(workflows::mark_output_prompt_seen).await}
+#[tauri::command]
+async fn save_initial_output(root:PathBuf)->Reply<Value>{blocking(move||workflows::save_initial_output(root)).await}
 // History is read-only and atomically published by the build lock owner;
 // do not block the GUI behind a running manual build.
 #[tauri::command]
@@ -124,7 +128,7 @@ pub fn run()->Result<()>{
             if let Some(window)=app.get_webview_window("main"){appearance::prepare_window(window);}
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![initial_state,mrs_summary_history,mrs_takeover,save_mrs,build_mrs,schedule_install,schedule_remove,schedule_status,provider::generate_provider,provider::save_provider,provider::account_status,provider::edit_account,provider::forget_account,export_settings,import_settings,protect_source,export_sources,import_sources,pick_path,controller_settings,save_controller,system::doh_preview,system::doh_generate,system::doh_trust,system::uwp_backup,system::uwp_cache_status,system::uwp_refresh,system::uwp_preview,system::uwp_restore,system::uwp_compare,system::uwp_remove_cache,system::uwp_remove_current,appearance::log_layout,appearance::apply_theme,appearance::save_theme,appearance::reveal_window,license_notices,credential_window::credential_ready,credential_window::credential_submit,credential_window::credential_cancel])
+        .invoke_handler(tauri::generate_handler![initial_state,mark_output_prompt_seen,save_initial_output,mrs_summary_history,mrs_takeover,save_mrs,build_mrs,schedule_install,schedule_remove,schedule_status,provider::generate_provider,provider::save_provider,provider::account_status,provider::edit_account,provider::forget_account,export_settings,import_settings,protect_source,export_sources,import_sources,pick_path,controller_settings,save_controller,system::doh_preview,system::doh_generate,system::doh_trust,system::uwp_backup,system::uwp_cache_status,system::uwp_refresh,system::uwp_preview,system::uwp_restore,system::uwp_compare,system::uwp_remove_cache,system::uwp_remove_current,appearance::log_layout,appearance::apply_theme,appearance::save_theme,appearance::reveal_window,license_notices,credential_window::credential_ready,credential_window::credential_submit,credential_window::credential_cancel])
         .on_window_event(|window,event|{
             if credential_window::is_credential(window.label()){
                 match event {

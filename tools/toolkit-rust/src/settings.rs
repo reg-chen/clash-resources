@@ -3,6 +3,8 @@ use serde_json::{Map, Value};
 use std::{fs, io::Write, path::{Path, PathBuf}};
 use crate::{controller, credentials};
 
+pub(crate) const OUTPUT_PROMPT_SEEN:&str="output_path_prompt_seen";
+
 pub fn profile_path() -> Result<PathBuf> {
     Ok(crate::paths::roaming_root()?.join("local-mrs.json"))
 }
@@ -27,7 +29,7 @@ pub fn load_profile(path: &Path) -> Result<Map<String, Value>> {
 pub fn default_profile() -> Result<Map<String, Value>> {
     let sources = crate::mrs::source::default_definitions()?;
     Ok(serde_json::from_value(serde_json::json!({
-        "sources": sources, "directory": r"P:\Clash", "mihomo": "", "hours": 2,
+        "sources": sources, "directory": "", "mihomo": "", "hours": 2,
         "notify_controller": true, "notify_warp_controller": false,
         "controller_url": controller::DEFAULT_URL
     }))?)
@@ -51,6 +53,13 @@ pub fn load_settings() -> Result<Map<String, Value>> {
         Err(e) if e.kind()==std::io::ErrorKind::NotFound=>Ok(Map::new()),
         Err(e)=>Err(e.into())
     }
+}
+pub fn configured_warp_output()->Result<PathBuf>{
+    let config=load_settings()?;
+    let path=config.get("providers").and_then(|p|p.get("warp")).and_then(|p|p.get("out_dir"))
+        .and_then(Value::as_str).map(str::trim).filter(|s|!s.is_empty())
+        .context("請先設定 WARP 輸出目錄，或指定 --out-dir。")?;
+    Ok(PathBuf::from(path))
 }
 pub fn write_json(path:&Path,data:&Map<String,Value>)->Result<()>{
     let dir=path.parent().context("Settings directory missing")?;
@@ -88,6 +97,7 @@ mod tests {
         let default = load_profile(&path)?;
         assert!(notify_mrs(&default));
         assert!(!notify_warp(&default));
+        assert_eq!(default["directory"],"");
         assert!(!default["sources"].as_array().unwrap().is_empty());
         fs::write(&path, r#"{"notify_mihomo":false,"custom":"keep","hours":8}"#)?;
         assert!(!notify_mrs(&load_profile(&path)?));

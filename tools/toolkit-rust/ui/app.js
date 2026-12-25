@@ -132,7 +132,7 @@ $("theme-toggle").onclick=()=>work(async()=>{
 });
 function setBusy(value){
   busy=value;
-  document.querySelectorAll("main button,#clear-log,nav button,main input,main select,main textarea,header button:not(#log-toggle),dialog#schedule-dialog button,dialog#schedule-dialog input,dialog#schedule-dialog select,dialog#controller-dialog button,dialog#controller-dialog input,dialog#source-dialog button,dialog#source-dialog input,dialog#source-dialog select,dialog#settings-dialog button,dialog#settings-dialog input").forEach(el=>el.disabled=value||el.dataset.sourceMissing==="true");
+  document.querySelectorAll("main button,#clear-log,nav button,main input,main select,main textarea,header button:not(#log-toggle),dialog#schedule-dialog button,dialog#schedule-dialog input,dialog#schedule-dialog select,dialog#controller-dialog button,dialog#controller-dialog input,dialog#source-dialog button,dialog#source-dialog input,dialog#source-dialog select,dialog#settings-dialog button,dialog#settings-dialog input,dialog#output-setup-dialog button,dialog#output-setup-dialog input").forEach(el=>el.disabled=value||el.dataset.sourceMissing==="true");
   $("app-status").textContent=value?"執行中":"就緒";if(!value&&state){refreshProvider();if(typeof refreshSystemControls==="function")refreshSystemControls()}
 }
 async function work(fn){
@@ -188,7 +188,7 @@ async function openSchedule(kind){
     $("schedule-hint").textContent="每 24 小時：03:20；其他間隔從下一個 :32 開始。輸出目錄沿用 MRS 設定。";
   }else if(kind==="warp_network"){
     field("WAN IP 檢查間隔（分鐘）","schedule-minutes","number",state.warp_network_schedule?.poll_minutes??15,{min:0,max:1440,required:true});
-    field("輸出目錄","schedule-dir","text",state.warp_network_schedule?.out_dir||$("warp-dir").value.trim()||"P:\\Clash",{required:true});
+    field("輸出目錄","schedule-dir","text",state.warp_network_schedule?.out_dir||$("warp-dir").value.trim()||"",{required:true});
     $("schedule-hint").textContent="登入、網路連線變更後檢查直連公網 IPv4；僅 IP 改變時重新生成。0 = 不定期檢查。首次建立基準時重新生成。";
   }else{
     const mode=field("執行頻率","schedule-mode","select","");
@@ -196,7 +196,7 @@ async function openSchedule(kind){
     mode.value=state.warp_schedule?.mode==="interval"?"interval":"monthly";
     field("間隔天數 N","schedule-days","number",state.warp_schedule?.interval??5,{min:1,max:365});
     field("執行時間","schedule-time","time",state.warp_schedule?.time??"03:00",{required:true});
-    field("輸出目錄","schedule-dir","text",$("warp-dir").value.trim()||"P:\\Clash",{required:true});
+    field("輸出目錄","schedule-dir","text",$("warp-dir").value.trim()||"",{required:true});
     mode.onchange=toggleInterval;toggleInterval();
     $("schedule-hint").textContent="使用 P: 映射磁碟時，Windows 使用者必須已登入。";
   }
@@ -262,7 +262,7 @@ function storeProvider(){
 function restoreProvider(provider){
   activeProvider=provider;const p=state.providers[provider]??{};
   $("provider").value=provider;$("provider-ov").checked=p.openvpn??provider!=="warp";$("provider-wg").checked=p.wireguard??provider!=="surfshark";
-  $("provider-udp").value=p.udp_zip??"";$("provider-tcp").value=p.tcp_zip??"";$("warp-dir").value=p.out_dir||(provider==="warp"?"P:\\Clash":"");
+  $("provider-udp").value=p.udp_zip??"";$("provider-tcp").value=p.tcp_zip??"";$("warp-dir").value=p.out_dir??"";
   $("provider-safe").checked=false;$("provider-remember").checked=p.remember_credentials??providerAccounts[provider]?.saved??false;
   $("provider-single").value=String(p.single_file??false);$("provider-exclude").checked=p.exclude_streaming??true;
   refreshProvider();
@@ -323,6 +323,33 @@ $("controller-form").onsubmit=e=>{e.preventDefault();work(async()=>{
   if(!await invoke("save_controller",{form:{mrs:$("controller-mrs").checked,warp:$("controller-warp").checked,url:$("controller-url").value,action:$("controller-secret-action").value}}))return;
   $("controller-dialog").close();log("controller","設定已儲存");
 })};
+async function showOutputSetup(){
+  const missing=state?.output_setup;
+  if(!missing)return;
+  const names=[missing.mrs?"MRS":null,missing.warp?"WARP":null].filter(Boolean);
+  $("output-setup-target").textContent="設定 "+names.join("、")+" 的輸出目錄；不會變更已儲存的路徑。關閉後不再提示。";
+  $("output-setup-root").value="P:\\Clash";
+  $("output-setup-status").textContent="";
+  // A platform window close also dismisses the one-time onboarding notice.
+  await invoke("mark_output_prompt_seen");
+  state.output_setup=null;
+  $("output-setup-dialog").showModal();
+}
+$("output-setup-form").onsubmit=e=>{
+  e.preventDefault();
+  work(async()=>{
+    try{
+      const result=await invoke("save_initial_output",{root:$("output-setup-root").value.trim()});
+      state.mrs.directory=result.mrs_directory??"";
+      $("mrs-dir").value=state.mrs.directory;
+      state.providers.warp={...state.providers.warp,out_dir:result.warp_directory??""};
+      if(activeProvider==="warp")$("warp-dir").value=state.providers.warp.out_dir;
+      $("output-setup-dialog").close();
+    }catch(error){$("output-setup-status").textContent=String(error);throw error;}
+  });
+};
+$("output-setup-close").onclick=()=>$("output-setup-dialog").close();
+$("output-setup-dialog").addEventListener("cancel",e=>{if(busy)e.preventDefault()});
 // A hidden WebView may throttle animation frames; bound the paint barrier.
 function firstPaint(){
   return new Promise(resolve=>{
@@ -339,7 +366,7 @@ window.addEventListener('DOMContentLoaded',async()=>{
     await loadTheme(state.theme);
     // Event registration uses local capability permissions only.
     await window.__TAURI__.event.listen("toolkit-log",event=>log(event.payload.scope,event.payload.message));
-    restoreProvider(["pia","surfshark","warp"].includes(state.provider)?state.provider:"pia");$("mrs-dir").value=state.mrs.directory??"P:\\Clash";$("mrs-exe").value=state.mrs.mihomo??"";
+    restoreProvider(["pia","surfshark","warp"].includes(state.provider)?state.provider:"pia");$("mrs-dir").value=state.mrs.directory??"";$("mrs-exe").value=state.mrs.mihomo??"";
     await reloadAccounts();
     restoreProvider(activeProvider);
     renderSources(state.mrs.sources??[]);
@@ -350,7 +377,10 @@ window.addEventListener('DOMContentLoaded',async()=>{
     setLogVisible(true);
   }finally{
     await firstPaint();
-    try{await invoke("reveal_window");}catch(error){log("ERROR",String(error));}
+    try{
+      await invoke("reveal_window");
+      if(!busy)await showOutputSetup();
+    }catch(error){log("ERROR",String(error));}
   }
 });
 $("controller-dialog").addEventListener("cancel",e=>{if(busy)e.preventDefault()});

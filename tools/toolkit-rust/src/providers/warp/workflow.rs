@@ -72,12 +72,21 @@ fn check_network(out_dir:&Path,timeout:Duration,sink:&mut impl Sink)->Result<Opt
     network::save(&path,&network::State{output_id,fingerprint,pending_controller:matches!(&outcome,WarpOutcome::Pending(..))})?;
     Ok(Some(outcome))
 }
-fn run_cli(out_dir:&Path,timeout:Duration,log_file:Option<&Path>,conditional:bool)->i32{
+fn run_cli(out_dir:Option<&Path>,timeout:Duration,log_file:Option<&Path>,conditional:bool)->i32{
     let mut log=match Capture::open(LogKind::Warp,log_file,true,|_|{}){
         Ok(log)=>log,Err(_)=>return 2,
     };
     if !conditional&&log.emit(&format!("\n===== WARP scheduled run {} =====",Local::now().format("%Y-%m-%dT%H:%M:%S%:z"))).is_err(){return 2;}
-    let result=if conditional{check_network(out_dir,timeout,&mut log)}else{generate_warp(out_dir,timeout,&mut log).map(Some)};
+    let root=match out_dir{
+        Some(path) if !path.as_os_str().is_empty()=>Ok(path.to_owned()),
+        Some(_)=>Err(anyhow::anyhow!("請指定有效輸出目錄")),
+        None=>settings::configured_warp_output(),
+    };
+    let root=match root{
+        Ok(root)=>root,
+        Err(e)=>{let _=log.emit(&format!("[ERROR] {e}"));return 2;}
+    };
+    let result=if conditional{check_network(&root,timeout,&mut log)}else{generate_warp(&root,timeout,&mut log).map(Some)};
     match result{
         Ok(None|Some(WarpOutcome::Complete(_)))=>0,
         Ok(Some(WarpOutcome::Pending(..)))=>3,
@@ -87,8 +96,8 @@ fn run_cli(out_dir:&Path,timeout:Duration,log_file:Option<&Path>,conditional:boo
         }
     }
 }
-pub fn run_warp_cli(out_dir:&Path,timeout:Duration,log_file:Option<&Path>)->i32{run_cli(out_dir,timeout,log_file,false)}
-pub fn run_warp_network_cli(out_dir:&Path,timeout:Duration,log_file:Option<&Path>)->i32{run_cli(out_dir,timeout,log_file,true)}
+pub fn run_warp_cli(out_dir:Option<&Path>,timeout:Duration,log_file:Option<&Path>)->i32{run_cli(out_dir,timeout,log_file,false)}
+pub fn run_warp_network_cli(out_dir:Option<&Path>,timeout:Duration,log_file:Option<&Path>)->i32{run_cli(out_dir,timeout,log_file,true)}
 
 // Remove the local baseline when the opt-in task is removed.
 pub(crate) fn clear_network_state()->Result<()>{

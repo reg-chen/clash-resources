@@ -13,7 +13,7 @@
 <label for="provider-udp" id="provider-udp-label">OpenVPN UDP ZIP</label><div class="path-row" id="provider-udp-row"><input id="provider-udp"><button data-pick="provider-udp" data-kind="zip">瀏覽</button></div>
 <label for="provider-tcp" id="provider-tcp-label">OpenVPN TCP ZIP</label><div class="path-row" id="provider-tcp-row"><input id="provider-tcp"><button data-pick="provider-tcp" data-kind="zip">瀏覽</button></div>
 <label id="provider-auth-label">帳號／密碼</label><div class="actions" id="provider-auth"><span id="provider-credential-status" class="muted" role="status">未設定</span><button id="provider-credential-edit" type="button">設定帳密</button><button id="provider-credential-clear" type="button">清除</button><label class="nowrap"><input id="provider-remember" type="checkbox"> 記住新輸入帳密</label></div>
-<label for="warp-dir">輸出目錄</label><div class="path-row"><input id="warp-dir" placeholder="P:\Clash"><button data-pick="warp-dir" data-kind="directory">瀏覽</button></div>
+<label for="warp-dir">輸出目錄</label><div class="path-row"><input id="warp-dir"><button data-pick="warp-dir" data-kind="directory">瀏覽</button></div>
 <span></span><label><input id="provider-safe" type="checkbox"> 加入 providers 至系統 SAFE_PATHS（需管理員權限）</label>
 <label id="provider-mode-label" for="provider-single">輸出模式</label><select id="provider-single"><option value="false">分節點檔案</option><option value="true">單一檔案</option></select>
 <label id="provider-filter-label">節點過濾</label><label id="provider-filter"><input id="provider-exclude" type="checkbox"> 排除 Streaming Optimized</label>
@@ -56,6 +56,14 @@
 </main>
 </div>
 <aside id="log-panel" class="log-panel" aria-label="Log / Summary" hidden><div class="toolbar log-toolbar"><div class="actions" role="group" aria-label="Log 顯示模式"><button id="log-live" class="selected" type="button" aria-pressed="true">Log</button><button id="log-summary" type="button" aria-pressed="false">Summary</button></div><button id="clear-log" type="button">清除</button><button id="refresh-summary" type="button" title="重新整理" aria-label="重新整理 Summary" class="icon-button" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 7v5h-5M4 17v-5h5"/><path d="M5 8a8 8 0 0 1 14-2l1 6M19 16a8 8 0 0 1-14 2l-1-6"/></svg></button></div><pre id="log" role="log" aria-live="polite" tabindex="0"></pre><pre id="summary-history" aria-label="MRS 建置歷史" tabindex="0" hidden>尚無建置紀錄</pre></aside>
+<dialog id="output-setup-dialog">
+<form id="output-setup-form">
+<h2>設定輸出目錄</h2>
+<p id="output-setup-target" class="muted"></p>
+<div class="form-grid"><label for="output-setup-root">Clash 根目錄</label><div class="path-row"><input id="output-setup-root" required><button type="button" data-pick="output-setup-root" data-kind="directory">瀏覽</button></div></div>
+<p id="output-setup-status" role="status"></p>
+<div class="actions dialog-actions"><button type="submit" class="primary">儲存</button><button type="button" id="output-setup-close">關閉</button></div>
+</form></dialog>
 <dialog id="schedule-dialog">
 <form id="schedule-form">
 <h2 id="schedule-title">工作排程</h2><p class="muted">由 Windows 工作排程執行，不需要開啟 GUI。</p>

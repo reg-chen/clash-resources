@@ -50,3 +50,14 @@ fn mrs_output_override_reaches_validation_without_persisting(){
     assert_eq!(std::fs::read(&profile_file).unwrap(),settings);
     assert_eq!(std::fs::read(&existing).unwrap(),b"existing");
 }
+
+#[test]
+fn warp_without_configured_output_fails_before_network(){
+    let exe=env!("CARGO_BIN_EXE_VPN-Network-Toolkit");
+    let dir=tempfile::tempdir().unwrap();
+    let log=dir.path().join("warp.log");
+    let status=Command::new(exe).arg("--warp").arg("--log-file").arg(&log)
+        .env("APPDATA",dir.path()).env("LOCALAPPDATA",dir.path()).status().unwrap();
+    assert_eq!(status.code(),Some(2));
+    assert!(std::fs::read_to_string(log).unwrap().contains("請先設定 WARP 輸出目錄"));
+}

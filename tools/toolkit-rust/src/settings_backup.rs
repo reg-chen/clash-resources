@@ -165,6 +165,8 @@ pub fn import_settings(path:&Path,password:&str)->Result<bool>{
     p.insert("sources".into(),json!(crate::source_auth::restore(source_rows,old_profile.get("sources"),payload.get("source_credentials"))?));
     let old_config=settings::load_settings()?;
     if !config.contains_key("theme"){config.insert("theme".into(),json!(settings::theme(&old_config)));}
+    // The once-only notice belongs to the local GUI, not portable backups.
+    if let Some(seen)=old_config.get(settings::OUTPUT_PROMPT_SEEN){config.insert(settings::OUTPUT_PROMPT_SEEN.into(),seen.clone());}
     let imported_uwp=merge_uwp_snapshot(&mut config,&old_config,payload.get("uwp_backup"))?;
     // Never import machine-specific takeover consent. Preserve only existing consent for the same directory.
     if p.get("directory")==old_profile.get("directory") {
