@@ -2,7 +2,7 @@
 use anyhow::{ensure,Context,Result};
 use chrono::Local;
 use serde_json::{Map,Value};
-use std::{collections::BTreeMap,fs,path::{Component,Path,PathBuf},time::Instant};
+use std::{collections::BTreeMap,fs,path::{Path,PathBuf},time::Instant};
 use crate::{controller::{self,Kind},logging::{Capture,LogKind,Sink},settings};
 use super::{build,compiler,summary,merge::{self,Converter,ExternalConverter},provenance::{self,Fingerprint,STATE,MANIFEST,HASHES},publish::{self,BuildLock},source::{self,Fetcher,Source,HttpFetcher}};
 
@@ -64,26 +64,8 @@ pub struct Validated{
     pub selected:Vec<Source>,
     pub hours:u32,
 }
-fn resolve_root(path:&Path)->Result<PathBuf>{
-    ensure!(path.is_absolute() && path.parent().is_some(),"請使用獨立的絕對輸出目錄。");
-    // Resolve existing ancestors before creating anything; do not follow an
-    // unresolved parent traversal or reinterpret a drive root.
-    ensure!(!path.components().any(|c|matches!(c,Component::ParentDir)),"輸出目錄不可包含上層路徑");
-    let mut ancestor=path;
-    let mut suffix=Vec::new();
-    loop{
-        match fs::symlink_metadata(ancestor){
-            Ok(_)=>break,
-            Err(e) if e.kind()==std::io::ErrorKind::NotFound=>{
-                suffix.push(ancestor.file_name().context("Invalid output directory")?.to_owned());
-                ancestor=ancestor.parent().context("Invalid output directory")?;
-            }
-            Err(e)=>return Err(e.into()),
-        }
-    }
-    let mut root=dunce::canonicalize(ancestor)?;
-    ensure!(root.is_dir(),"輸出目錄不是資料夾");
-    for part in suffix.into_iter().rev(){root.push(part);}
+pub(crate) fn resolve_root(path:&Path)->Result<PathBuf>{
+    let root=crate::paths::resolve_output_root(path)?;
     ensure!(root.parent().is_some() && !root.ancestors().any(|p|p.join(".git").exists()),"本機輸出不可位於 Git 工作樹或磁碟根目錄內。");
     Ok(root)
 }

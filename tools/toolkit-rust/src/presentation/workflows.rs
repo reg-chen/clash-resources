@@ -24,85 +24,69 @@ fn profile_with(form:&MrsSettings,confirmed_root:Option<&str>,build:bool)->Resul
     if build {mrs::local::validate(&profile)?;}
     Ok(profile)
 }
-const DEFAULT_OUTPUT_ROOT:&str=r"P:\Clash";
-#[derive(Clone,Copy,Debug,PartialEq,Eq,Deserialize,Serialize)]
-pub struct OutputTargets{mrs:bool,warp:bool}
-fn missing_path(value:Option<&Value>)->bool{
-    value.and_then(Value::as_str).is_none_or(|p|p.trim().is_empty())
+#[derive(Clone,Debug,PartialEq,Eq,Deserialize,Serialize)]
+pub struct OutputDirectories{pia:String,surfshark:String,warp:String,mrs:String,doh:String}
+fn path_value(value:Option<&Value>)->String{
+    value.and_then(Value::as_str).unwrap_or_default().trim().to_owned()
 }
-fn warp_output(config:&Map<String,Value>)->Option<&Value>{
-    config.get("providers").and_then(|p|p.get("warp")).and_then(|p|p.get("out_dir"))
-}
-fn missing_outputs(profile:&Map<String,Value>,config:&Map<String,Value>)->OutputTargets{
-    OutputTargets{mrs:missing_path(profile.get("directory")),warp:missing_path(warp_output(config))}
-}
-impl OutputTargets{fn any(self)->bool{self.mrs||self.warp}}
-fn output_setup(profile:&Map<String,Value>,config:&Map<String,Value>)->Option<OutputTargets>{
-    let missing=missing_outputs(profile,config);
-    missing.any().then_some(missing)
-}
-fn output_values(profile:&Map<String,Value>,config:&Map<String,Value>)->Value{
-    json!({"mrs_directory":profile.get("directory"),"warp_directory":warp_output(config)})
-}
-fn apply_output_root(profile:&mut Map<String,Value>,config:&mut Map<String,Value>,targets:OutputTargets,root:&std::path::Path)->Result<()>{
-    if targets.mrs{
-        profile.insert("directory".into(),json!(root));
-        profile.remove("takeover_root");
+fn output_values(profile:&Map<String,Value>,config:&Map<String,Value>)->OutputDirectories{
+    let provider=|name:&str|path_value(config.get("providers").and_then(|p|p.get(name)).and_then(|p|p.get("out_dir")));
+    OutputDirectories{
+        pia:provider("pia"),surfshark:provider("surfshark"),warp:provider("warp"),
+        mrs:path_value(profile.get("directory")),
+        doh:path_value(config.get("doh").and_then(|d|d.get("cert_root"))),
     }
-    if targets.warp{settings::provider_entry(config,"warp")?.insert("out_dir".into(),json!(root));}
-    Ok(())
 }
-fn persist_output_root(profile_path:&std::path::Path,profile:&Map<String,Value>,original:&Map<String,Value>,config:&Map<String,Value>,targets:OutputTargets)->Result<()>{
-    if targets.mrs{settings::write_json(profile_path,profile)?;}
-    if targets.warp{
-        if let Err(error)=settings::save_settings(config){
-            if targets.mrs{settings::write_json(profile_path,original).context("儲存失敗，且無法回復 MRS 設定")?;}
-            return Err(error);
+impl OutputDirectories{
+    fn fields(&self)->[(&str,&str);5]{
+        [("PIA",&self.pia),("Surfshark",&self.surfshark),("WARP",&self.warp),("MRS",&self.mrs),("DNS / TLS",&self.doh)]
+    }
+    fn validate(&self)->Result<()>{
+        for (label,root) in self.fields(){
+            let path=std::path::Path::new(root.trim());
+            let resolved=if label=="MRS"{mrs::local::resolve_root(path)}else{crate::paths::resolve_output_root(path)};
+            resolved.with_context(||format!("{label}：目錄無效（{root}）"))?;
         }
+        Ok(())
     }
+}
+fn output_setup(profile:&Map<String,Value>,config:&Map<String,Value>)->Option<OutputDirectories>{
+    let paths=output_values(profile,config);
+    paths.fields().iter().any(|(_,path)|path.is_empty()).then_some(paths)
+}
+fn apply_output_paths(profile:&mut Map<String,Value>,config:&mut Map<String,Value>,paths:&OutputDirectories)->Result<()>{
+    if path_value(profile.get("directory"))!=paths.mrs.trim(){profile.remove("takeover_root");}
+    profile.insert("directory".into(),json!(paths.mrs.trim()));
+    for (name,root) in [("pia",&paths.pia),("surfshark",&paths.surfshark),("warp",&paths.warp)]{
+        settings::provider_entry(config,name)?.insert("out_dir".into(),json!(root.trim()));
+    }
+    config.entry("doh").or_insert_with(||json!({})).as_object_mut().context("Invalid DNS / TLS settings")?
+        .insert("cert_root".into(),json!(paths.doh.trim()));
     Ok(())
 }
-/// Write the default to previously unset fields before presenting the choice.
-/// Closing either the prompt or the app therefore leaves an initial setting.
-/// No output files are created, and no takeover consent is granted.
-pub fn begin_output_setup()->Result<Option<Value>>{
+/// Read only; the defaults in the form are never persisted before validation.
+pub fn begin_output_setup()->Result<Option<OutputDirectories>>{
+    let profile=settings::load_profile(&settings::profile_path()?)?;
+    let config=settings::load_settings()?;
+    Ok(output_setup(&profile,&config))
+}
+pub fn save_initial_output(paths:OutputDirectories)->Result<OutputDirectories>{
+    paths.validate()?;
     let profile_path=settings::profile_path()?;
     let mut profile=settings::load_profile(&profile_path)?;
     let mut config=settings::load_settings()?;
-    let targets=missing_outputs(&profile,&config);
-    if !targets.any(){return Ok(None);}
     let original=profile.clone();
-    apply_output_root(&mut profile,&mut config,targets,std::path::Path::new(DEFAULT_OUTPUT_ROOT))?;
-    persist_output_root(&profile_path,&profile,&original,&config,targets)?;
-    Ok(Some(json!({"targets":targets,"default_root":DEFAULT_OUTPUT_ROOT,"values":output_values(&profile,&config)})))
-}
-fn still_initial(value:Option<&Value>)->bool{
-    value.and_then(Value::as_str)==Some(DEFAULT_OUTPUT_ROOT)
-}
-/// Replace the provisionally written default only for fields the prompt opened
-/// for, and only if another operation has not since changed that field.
-pub fn save_initial_output(root:PathBuf,targets:OutputTargets)->Result<Value>{
-    ensure!(root.is_absolute(),"請指定絕對輸出目錄");
-    if root!=std::path::Path::new(DEFAULT_OUTPUT_ROOT){
-        mrs::local::takeover_required(root.to_str().context("Invalid output path encoding")?)?;
+    apply_output_paths(&mut profile,&mut config,&paths)?;
+    if profile!=original{settings::write_json(&profile_path,&profile)?;}
+    if let Err(error)=settings::save_settings(&config){
+        if profile!=original{settings::write_json(&profile_path,&original).context("儲存失敗，且無法回復 MRS 設定")?;}
+        return Err(error);
     }
-    let profile_path=settings::profile_path()?;
-    let mut profile=settings::load_profile(&profile_path)?;
-    let mut config=settings::load_settings()?;
-    let targets=OutputTargets{
-        mrs:targets.mrs&&still_initial(profile.get("directory")),
-        warp:targets.warp&&still_initial(warp_output(&config)),
-    };
-    let original=profile.clone();
-    apply_output_root(&mut profile,&mut config,targets,&root)?;
-    persist_output_root(&profile_path,&profile,&original,&config,targets)?;
     Ok(output_values(&profile,&config))
 }
 pub fn initial_state()->Result<Value>{
     let profile=settings::initialize_profile()?;
-    let mut config=settings::load_settings()?;
-    // Remove the now-obsolete acknowledgement written by the previous release.
-    if config.remove("output_path_prompt_seen").is_some(){settings::save_settings(&config)?;}
+    let config=settings::load_settings()?;
     let catalog=mrs::source::default_definitions()?;
     let providers:Map<String,Value>=["pia","surfshark","warp"].into_iter().map(|name|{
         let old=config.get("providers").and_then(|p|p.get(name));
@@ -116,7 +100,7 @@ pub fn initial_state()->Result<Value>{
         "provider":config.get("provider"),"providers":providers,
         "theme":settings::theme(&config),
         "warp_schedule":config.get("warp_schedule"),"warp_network_schedule":config.get("warp_network_schedule"),
-        "doh":{"cert_root":config.get("doh").and_then(|d|d.get("cert_root")).and_then(Value::as_str).map(str::to_owned).unwrap_or_else(||crate::paths::roaming_base().ok().map(|p|p.join("mihomo-party/work").to_string_lossy().into_owned()).unwrap_or_default()),"host":config.get("doh").and_then(|d|d.get("host")).and_then(Value::as_str).unwrap_or("127.0.0.1")}
+        "doh":{"cert_root":path_value(config.get("doh").and_then(|d|d.get("cert_root"))),"host":config.get("doh").and_then(|d|d.get("host")).and_then(Value::as_str).unwrap_or("127.0.0.1")}
     }))
 }
 
@@ -179,20 +163,40 @@ pub fn schedule_install(request:ScheduleForm)->Result<String>{
 #[cfg(test)]
 mod output_setup_tests{
     use super::*;
-    #[test]fn only_missing_fields_receive_a_default()->Result<()>{
+    #[test]fn any_missing_directory_requires_setup()->Result<()>{
         let mut profile=Map::new();
         let mut config=Map::new();
-        assert_eq!(output_setup(&profile,&config),Some(OutputTargets{mrs:true,warp:true}));
-        profile.insert("directory".into(),json!("configured"));
-        let missing=output_setup(&profile,&config).unwrap();
-        assert_eq!(missing,OutputTargets{mrs:false,warp:true});
-        apply_output_root(&mut profile,&mut config,missing,std::path::Path::new(DEFAULT_OUTPUT_ROOT))?;
-        assert_eq!(profile["directory"],"configured");
-        assert_eq!(warp_output(&config).and_then(Value::as_str),Some(DEFAULT_OUTPUT_ROOT));
+        assert!(output_setup(&profile,&config).is_some());
+        let paths=OutputDirectories{pia:"pia".into(),surfshark:"ss".into(),warp:"warp".into(),mrs:"mrs".into(),doh:"cert".into()};
+        config.insert("doh".into(),json!({"host":"example.test"}));
+        settings::provider_entry(&mut config,"pia")?.insert("remember_credentials".into(),json!(true));
+        profile.insert("directory".into(),json!("old"));
+        profile.insert("takeover_root".into(),json!("old"));
+        apply_output_paths(&mut profile,&mut config,&paths)?;
+        assert_eq!(output_values(&profile,&config),paths);
         assert!(output_setup(&profile,&config).is_none());
-        assert!(still_initial(warp_output(&config)));
-        profile.insert("directory".into(),json!(""));
-        assert_eq!(output_setup(&profile,&config),Some(OutputTargets{mrs:true,warp:false}));
+        assert_eq!(config["doh"]["host"],"example.test");
+        assert_eq!(config["providers"]["pia"]["remember_credentials"],true);
+        assert!(!profile.contains_key("takeover_root"));
+        for name in ["pia","surfshark","warp"]{
+            let mut missing=config.clone();
+            settings::provider_entry(&mut missing,name)?.remove("out_dir");
+            assert!(output_setup(&profile,&missing).is_some());
+        }
+        let mut missing=config.clone();missing.remove("doh");
+        assert!(output_setup(&profile,&missing).is_some());
+        profile.insert("directory".into(),json!(" "));
+        assert!(output_setup(&profile,&config).is_some());
+        Ok(())
+    }
+    #[test]fn validate_all_before_writing()->Result<()>{
+        let temp=tempfile::tempdir()?;
+        let root=temp.path().join("new").to_string_lossy().into_owned();
+        let mut paths=OutputDirectories{pia:root.clone(),surfshark:root.clone(),warp:root.clone(),mrs:root.clone(),doh:root.clone()};
+        paths.validate()?;
+        paths.doh="relative".into();
+        assert!(paths.validate().is_err());
+        assert!(!temp.path().join("new").exists());
         Ok(())
     }
 }

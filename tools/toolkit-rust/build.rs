@@ -18,6 +18,8 @@ fn main() {
         let attributes=tauri_build::Attributes::new().app_manifest(
             tauri_build::AppManifest::new().commands(&[
                 "initial_state",
+                "begin_output_setup",
+                "save_initial_output",
                 "mrs_summary_history",
                 "mrs_takeover",
                 "save_mrs",

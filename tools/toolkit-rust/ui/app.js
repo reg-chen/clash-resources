@@ -133,6 +133,7 @@ $("theme-toggle").onclick=()=>work(async()=>{
 function setBusy(value){
   busy=value;
   document.querySelectorAll("main button,#clear-log,nav button,main input,main select,main textarea,header button:not(#log-toggle),dialog#schedule-dialog button,dialog#schedule-dialog input,dialog#schedule-dialog select,dialog#controller-dialog button,dialog#controller-dialog input,dialog#source-dialog button,dialog#source-dialog input,dialog#source-dialog select,dialog#settings-dialog button,dialog#settings-dialog input,dialog#output-setup-dialog button,dialog#output-setup-dialog input").forEach(el=>el.disabled=value||el.dataset.sourceMissing==="true");
+  refreshOutputSetupControls();
   $("app-status").textContent=value?"執行中":"就緒";if(!value&&state){refreshProvider();if(typeof refreshSystemControls==="function")refreshSystemControls()}
 }
 async function work(fn){
@@ -323,39 +324,63 @@ $("controller-form").onsubmit=e=>{e.preventDefault();work(async()=>{
   if(!await invoke("save_controller",{form:{mrs:$("controller-mrs").checked,warp:$("controller-warp").checked,url:$("controller-url").value,action:$("controller-secret-action").value}}))return;
   $("controller-dialog").close();log("controller","設定已儲存");
 })};
-let initialOutputTargets=null;
+const OUTPUT_PATH_FIELDS=["pia","surfshark","warp","mrs","doh"];
+const DEFAULT_OUTPUT_ROOT="P:\\Clash";
+function refreshOutputSetupControls(){
+  if(!$("output-setup-dialog").open)return;
+  const unified=$("output-setup-unified").checked;
+  for(const [id,visible] of [["output-setup-common",unified],["output-setup-fields",!unified]]){
+    const group=$(id);group.hidden=!visible;
+    group.querySelectorAll("input,button").forEach(el=>el.disabled=busy||!visible);
+  }
+}
 function applyInitialOutput(result){
-  state.mrs.directory=result.mrs_directory??"";
-  $("mrs-dir").value=state.mrs.directory;
-  state.providers.warp={...state.providers.warp,out_dir:result.warp_directory??""};
-  if(activeProvider==="warp")$("warp-dir").value=state.providers.warp.out_dir;
+  state.output_setup=null;
+  state.mrs.directory=result.mrs;
+  $("mrs-dir").value=result.mrs;
+  for(const name of ["pia","surfshark","warp"]){
+    state.providers[name]={...state.providers[name],out_dir:result[name]};
+  }
+  $("warp-dir").value=result[activeProvider];
+  state.doh.cert_root=result.doh;
+  $("doh-dir").value=result.doh;
 }
 async function showOutputSetup(){
   if(!state?.output_setup)return;
   const setup=await invoke("begin_output_setup");
-  state.output_setup=null;
+  state.output_setup=setup;
   if(!setup)return;
-  initialOutputTargets=setup.targets;
-  applyInitialOutput(setup.values);
-  const names=[setup.targets.mrs?"MRS":null,setup.targets.warp?"WARP":null].filter(Boolean);
-  $("output-setup-target").textContent="設定 "+names.join("、")+" 的輸出目錄；關閉則保留 "+setup.default_root+"，不會變更已儲存的路徑。";
-  $("output-setup-root").value=setup.default_root;
+  const values=OUTPUT_PATH_FIELDS.map(name=>setup[name]||DEFAULT_OUTPUT_ROOT);
+  OUTPUT_PATH_FIELDS.forEach((name,i)=>{$("output-setup-"+name).value=values[i]});
+  const unified=values.every(path=>path===values[0]);
+  $("output-setup-unified").checked=unified;
+  $("output-setup-root").value=unified?values[0]:DEFAULT_OUTPUT_ROOT;
   $("output-setup-status").textContent="";
   $("output-setup-dialog").showModal();
+  refreshOutputSetupControls();
 }
+$("output-setup-unified").onchange=refreshOutputSetupControls;
+let closeAppAfterSetup=false;
 $("output-setup-form").onsubmit=e=>{
   e.preventDefault();
+  if(busy)return;
+  const closeApp=closeAppAfterSetup;closeAppAfterSetup=false;
+  const unified=$("output-setup-unified").checked;
+  const paths=Object.fromEntries(OUTPUT_PATH_FIELDS.map(name=>[name,$(unified?"output-setup-root":"output-setup-"+name).value.trim()]));
   work(async()=>{
     try{
-      const result=await invoke("save_initial_output",{root:$("output-setup-root").value.trim(),targets:initialOutputTargets});
+      $("output-setup-status").textContent="";
+      const result=await invoke("save_initial_output",{paths});
       applyInitialOutput(result);
       $("output-setup-dialog").close();
     }catch(error){$("output-setup-status").textContent=String(error);throw error;}
+    if(closeApp)await window.__TAURI__.window.getCurrentWindow().close();
   });
 };
-$("output-setup-close").onclick=()=>$("output-setup-dialog").close();
-$("output-setup-dialog").addEventListener("cancel",e=>{if(busy)e.preventDefault()});
-$("output-setup-dialog").addEventListener("close",()=>{initialOutputTargets=null;});
+$("output-setup-dialog").addEventListener("cancel",e=>{
+  e.preventDefault();
+  if(!busy)$("output-setup-form").requestSubmit();
+});
 // A hidden WebView may throttle animation frames; bound the paint barrier.
 function firstPaint(){
   return new Promise(resolve=>{
@@ -372,12 +397,18 @@ window.addEventListener('DOMContentLoaded',async()=>{
     await loadTheme(state.theme);
     // Event registration uses local capability permissions only.
     await window.__TAURI__.event.listen("toolkit-log",event=>log(event.payload.scope,event.payload.message));
+    await window.__TAURI__.event.listen("output-setup-close-requested",()=>{
+      if(!$("output-setup-dialog").open||busy)return;
+      closeAppAfterSetup=true;
+      $("output-setup-form").requestSubmit();
+    });
     restoreProvider(["pia","surfshark","warp"].includes(state.provider)?state.provider:"pia");$("mrs-dir").value=state.mrs.directory??"";$("mrs-exe").value=state.mrs.mihomo??"";
     await reloadAccounts();
     restoreProvider(activeProvider);
     renderSources(state.mrs.sources??[]);
     if(typeof initSystem==="function")await initSystem(state.doh);
     setBusy(false);
+    await showOutputSetup();
   }catch(error){
     log("ERROR",String(error));$("app-status").textContent="初始化失敗";
     setLogVisible(true);
@@ -385,7 +416,6 @@ window.addEventListener('DOMContentLoaded',async()=>{
     await firstPaint();
     try{
       await invoke("reveal_window");
-      if(!busy)await showOutputSetup();
     }catch(error){log("ERROR",String(error));}
   }
 });

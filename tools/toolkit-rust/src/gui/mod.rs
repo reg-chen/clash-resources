@@ -8,10 +8,11 @@ mod credential_runtime;
 use anyhow::Result;
 use serde::Deserialize;
 use serde_json::{json,Map,Value};
-use std::{path::PathBuf,sync::Mutex};
+use std::{path::PathBuf,sync::{Mutex,atomic::{AtomicBool,Ordering}}};
 use tauri::{AppHandle,Emitter,Manager,WebviewWindow};
 use vpn_network_toolkit_core::{mrs,scheduler,settings,windows::dialogs,presentation::credential_flows};
 use vpn_network_toolkit_core::presentation::workflows::{self,MrsSettings,ScheduleForm};
+static OUTPUT_SETUP_ACTIVE:AtomicBool=AtomicBool::new(false);
 static MUTATION:Mutex<()>=Mutex::new(());
 type Reply<T>=std::result::Result<T,String>;
 
@@ -27,9 +28,17 @@ async fn initial_state()->Reply<Value>{
     blocking(workflows::initial_state).await
 }
 #[tauri::command]
-async fn begin_output_setup()->Reply<Option<Value>>{blocking(workflows::begin_output_setup).await}
+async fn begin_output_setup()->Reply<Option<workflows::OutputDirectories>>{
+    let setup=blocking(workflows::begin_output_setup).await?;
+    OUTPUT_SETUP_ACTIVE.store(setup.is_some(),Ordering::Release);
+    Ok(setup)
+}
 #[tauri::command]
-async fn save_initial_output(root:PathBuf,targets:workflows::OutputTargets)->Reply<Value>{blocking(move||workflows::save_initial_output(root,targets)).await}
+async fn save_initial_output(paths:workflows::OutputDirectories)->Reply<workflows::OutputDirectories>{
+    let saved=blocking(move||workflows::save_initial_output(paths)).await?;
+    OUTPUT_SETUP_ACTIVE.store(false,Ordering::Release);
+    Ok(saved)
+}
 // History is read-only and atomically published by the build lock owner;
 // do not block the GUI behind a running manual build.
 #[tauri::command]
@@ -147,7 +156,10 @@ pub fn run()->Result<()>{
                 }
             }
             if let tauri::WindowEvent::CloseRequested{api,..}=event{
-                if MUTATION.try_lock().is_err(){
+                if OUTPUT_SETUP_ACTIVE.load(Ordering::Acquire){
+                    api.prevent_close();
+                    let _=window.emit("output-setup-close-requested",());
+                }else if MUTATION.try_lock().is_err(){
                     api.prevent_close();
                     let _=window.emit("toolkit-log",json!({"scope":"WARN","message":"操作尚未完成，請勿關閉程式。"}));
                 }

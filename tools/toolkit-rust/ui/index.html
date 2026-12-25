@@ -59,10 +59,18 @@
 <dialog id="output-setup-dialog">
 <form id="output-setup-form">
 <h2>設定輸出目錄</h2>
-<p id="output-setup-target" class="muted"></p>
-<div class="form-grid"><label for="output-setup-root">Clash 根目錄</label><div class="path-row"><input id="output-setup-root" required><button type="button" data-pick="output-setup-root" data-kind="directory">瀏覽</button></div></div>
+<p class="muted">關閉或儲存皆會驗證並儲存目錄。</p>
+<p><label><input type="checkbox" id="output-setup-unified" checked> 統一設定</label></p>
+<div class="form-grid" id="output-setup-common"><label for="output-setup-root">根目錄</label><div class="path-row"><input id="output-setup-root"><button type="button" data-pick="output-setup-root" data-kind="directory">瀏覽</button></div></div>
+<div class="form-grid" id="output-setup-fields" hidden>
+<label for="output-setup-pia">PIA</label><div class="path-row"><input id="output-setup-pia"><button type="button" data-pick="output-setup-pia" data-kind="directory">瀏覽</button></div>
+<label for="output-setup-surfshark">Surfshark</label><div class="path-row"><input id="output-setup-surfshark"><button type="button" data-pick="output-setup-surfshark" data-kind="directory">瀏覽</button></div>
+<label for="output-setup-warp">WARP</label><div class="path-row"><input id="output-setup-warp"><button type="button" data-pick="output-setup-warp" data-kind="directory">瀏覽</button></div>
+<label for="output-setup-mrs">MRS</label><div class="path-row"><input id="output-setup-mrs"><button type="button" data-pick="output-setup-mrs" data-kind="directory">瀏覽</button></div>
+<label for="output-setup-doh">DNS / TLS 憑證</label><div class="path-row"><input id="output-setup-doh"><button type="button" data-pick="output-setup-doh" data-kind="directory">瀏覽</button></div>
+</div>
 <p id="output-setup-status" role="status"></p>
-<div class="actions dialog-actions"><button type="submit" class="primary">儲存</button><button type="button" id="output-setup-close">關閉</button></div>
+<div class="actions dialog-actions"><button type="submit" class="primary">儲存</button><button type="submit" id="output-setup-close">關閉</button></div>
 </form></dialog>
 <dialog id="schedule-dialog">
 <form id="schedule-form">
