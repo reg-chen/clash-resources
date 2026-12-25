@@ -6,7 +6,9 @@
 
 公開 Action 仍使用固定 repo catalog，不讀取本機 JSON。
 
-啟動時若 PIA、Surfshark、WARP、MRS 或 DNS / TLS 任一目錄尚未設定，會顯示初次設定。統一設定或個別設定皆可，未設定欄位預填 `P:\Clash`；已有設定則保留原值。關閉（含 Esc）與儲存皆須通過所有路徑驗證才寫入設定；磁碟不存在、路徑無效或寫入失敗時保留設定視窗，不建立輸出檔案。下次啟動只依據實際路徑是否已設定判斷是否詢問。CLI 未提供 `--out-dir` 則讀取對應已儲存路徑，未設定時直接失敗，不開啟 GUI。
+啟動時若 PIA、Surfshark、WARP、MRS 或 DNS / TLS 任一目錄尚未設定，會顯示初次設定。統一設定或個別設定皆可，未設定欄位預填 `P:\Clash`；已有設定則保留原值。關閉（含 Esc）與儲存皆須通過所有路徑驗證才寫入設定；磁碟不存在、路徑無效或寫入失敗時保留設定視窗，不建立輸出檔案。下次啟動只依據實際路徑是否已設定判斷是否詢問。CLI 未提供 `--out-dir` 則讀取該功能已儲存路徑，只有該功能未設定時才失敗，不開啟 GUI。
+
+CLI 可使用 `--set-dir "P:\Clash"` 永久設定全部五個目錄，或使用 `--set-pia-dir`、`--set-surfshark-dir`、`--set-warp-dir`、`--set-mrs-dir`、`--set-doh-dir` 個別設定（可一次指定多項）。僅驗證並寫入明確指定的欄位；全部指定欄位皆有效才寫入，不影響其他目錄及既有排程，不觸發輸出建置。`--out-dir` 仍只覆寫當次執行，並可在未儲存該功能目錄時使用。CLI 設定結果記錄至 Toolkit logs 的 `settings.log`。
 
 外觀主題使用 `settings.json` 的 `theme` 欄位（`system`、`light`、`dark`），預設跟隨 Windows，隨設定備份匯出；舊備份未提供時保留本機偏好。Log 面板開關屬當次執行狀態，不寫入備份。
 
@@ -23,7 +25,7 @@ UWP Loopback 以完整 Schema 3 JSON 暫存於 settings.json 的 `uwp_backup` �
 ### GUI 邊界
 
 `src/presentation` 是 Rust 共用層，不依賴 Tauri、DOM 或視窗控制代碼。
-`workflows` 負責初始狀態、MRS 操作與排程流程；`uwp` 把原生比對結果轉成呈現模型；
+`workflows` 負責初始狀態、MRS 操作與排程流程；GUI 與 CLI 的目錄設定共同使用 `settings::output`，而非透過呈現層儲存；`uwp` 把原生比對結果轉成呈現模型；
 `log_layout` 只算抽屜幾何，不操作視窗。新 GUI 可以直接呼叫這些介面，
 但須在自己的背景執行層保留操作序列化，並由 UI 提供確認對話框。
 

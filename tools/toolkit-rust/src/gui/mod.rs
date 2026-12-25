@@ -28,14 +28,14 @@ async fn initial_state()->Reply<Value>{
     blocking(workflows::initial_state).await
 }
 #[tauri::command]
-async fn begin_output_setup()->Reply<Option<workflows::OutputDirectories>>{
-    let setup=blocking(workflows::begin_output_setup).await?;
+async fn begin_output_setup()->Reply<Option<settings::output::OutputDirectories>>{
+    let setup=blocking(settings::output::pending_setup).await?;
     OUTPUT_SETUP_ACTIVE.store(setup.is_some(),Ordering::Release);
     Ok(setup)
 }
 #[tauri::command]
-async fn save_initial_output(paths:workflows::OutputDirectories)->Reply<workflows::OutputDirectories>{
-    let saved=blocking(move||workflows::save_initial_output(paths)).await?;
+async fn save_initial_output(paths:settings::output::OutputDirectories)->Reply<settings::output::OutputDirectories>{
+    let saved=blocking(move||settings::output::save(paths)).await?;
     OUTPUT_SETUP_ACTIVE.store(false,Ordering::Release);
     Ok(saved)
 }

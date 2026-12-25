@@ -64,14 +64,9 @@ pub struct Validated{
     pub selected:Vec<Source>,
     pub hours:u32,
 }
-pub(crate) fn resolve_root(path:&Path)->Result<PathBuf>{
-    let root=crate::paths::resolve_output_root(path)?;
-    ensure!(root.parent().is_some() && !root.ancestors().any(|p|p.join(".git").exists()),"本機輸出不可位於 Git 工作樹或磁碟根目錄內。");
-    Ok(root)
-}
 
 pub fn takeover_required(directory:&str)->Result<Option<PathBuf>>{
-    let root=resolve_root(&compiler::expand_home(directory))?;
+    let root=settings::output::resolve_mrs_root(&compiler::expand_home(directory))?;
     if !root.join(".local-mrs").is_file() && merge::OUTPUTS.iter().any(|p|root.join(p).exists()){
         Ok(Some(root))
     }else{Ok(None)}
@@ -94,7 +89,7 @@ pub fn validate_with_output(profile:&Map<String,Value>,out_dir:Option<&Path>)->R
             compiler::expand_home(value)
         }
     };
-    let root=resolve_root(&dir)?;
+    let root=settings::output::resolve_mrs_root(&dir)?;
     if let Some(manual)=profile.get("mihomo").and_then(Value::as_str).map(str::trim).filter(|s|!s.is_empty()){
         ensure!(compiler::expand_home(manual).is_absolute(),"備援執行檔必須為絕對路徑。");
     }

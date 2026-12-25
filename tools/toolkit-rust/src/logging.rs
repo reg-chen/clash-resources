@@ -6,6 +6,7 @@ pub enum LogKind {
     Mrs,
     MrsSummary,
     Warp,
+    Settings,
 }
 
 impl LogKind {
@@ -14,6 +15,7 @@ impl LogKind {
             Self::Mrs => "local-mrs.log",
             Self::MrsSummary => "local-mrs-summary.json",
             Self::Warp => "warp-generator.log",
+            Self::Settings => "settings.log",
         }
     }
 }

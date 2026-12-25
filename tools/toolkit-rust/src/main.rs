@@ -3,7 +3,7 @@
 mod gui;
 use clap::Parser;
 use std::{path::PathBuf,time::Duration};
-use vpn_network_toolkit_core::{mrs,providers::warp};
+use vpn_network_toolkit_core::{mrs,providers::warp,settings::output::{self,OutputDirectoryUpdate},logging::{Capture,LogKind,Sink}};
 
 fn positive_timeout(value:&str)->Result<f64,String>{
     let n:f64=value.parse().map_err(|_|"Invalid timeout".to_owned())?;
@@ -12,21 +12,61 @@ fn positive_timeout(value:&str)->Result<f64,String>{
 }
 
 #[derive(Parser)]
-#[command(about="VPN Network Toolkit — headless WARP and MRS")]
-#[command(group(clap::ArgGroup::new("mode").required(true).args(["warp","mrs"])))]
+#[command(about="VPN Network Toolkit — headless WARP, MRS and output settings")]
+#[command(group(clap::ArgGroup::new("mode").required(true).multiple(true).args(["warp","mrs","set_dir","set_pia_dir","set_surfshark_dir","set_warp_dir","set_mrs_dir","set_doh_dir"])))]
+#[command(group(clap::ArgGroup::new("set_dirs").multiple(true).args(["set_dir","set_pia_dir","set_surfshark_dir","set_warp_dir","set_mrs_dir","set_doh_dir"])))]
 struct Args{
-    #[arg(long)]
+    #[arg(long,conflicts_with_all=["mrs","set_dirs"])]
     warp:bool,
-    #[arg(long)]
+    #[arg(long,conflicts_with="set_dirs")]
     mrs:bool,
+    #[arg(long,value_name="DIR",conflicts_with_all=["set_pia_dir","set_surfshark_dir","set_warp_dir","set_mrs_dir","set_doh_dir"],help="Save a common directory for all five outputs")]
+    set_dir:Option<String>,
+    #[arg(long,value_name="DIR",help="Save the PIA output directory")]
+    set_pia_dir:Option<String>,
+    #[arg(long,value_name="DIR",help="Save the Surfshark output directory")]
+    set_surfshark_dir:Option<String>,
+    #[arg(long,value_name="DIR",help="Save the WARP output directory")]
+    set_warp_dir:Option<String>,
+    #[arg(long,value_name="DIR",help="Save the MRS output directory")]
+    set_mrs_dir:Option<String>,
+    #[arg(long,value_name="DIR",help="Save the DNS / TLS certificate directory")]
+    set_doh_dir:Option<String>,
     #[arg(long,requires="warp",conflicts_with="mrs",help="Regenerate WARP only when network identity changes")]
     warp_network:bool,
-    #[arg(long,help="Override the output directory for this run")]
+    #[arg(long,conflicts_with="set_dirs",help="Override the output directory for this run")]
     out_dir:Option<PathBuf>,
-    #[arg(long,conflicts_with="mrs",value_parser=positive_timeout)]
+    #[arg(long,conflicts_with_all=["mrs","set_dirs"],value_parser=positive_timeout)]
     timeout:Option<f64>,
-    #[arg(long,conflicts_with="mrs")]
+    #[arg(long,conflicts_with_all=["mrs","set_dirs"])]
     log_file:Option<PathBuf>,
+}
+impl Args{
+    fn output_update(&self)->Option<OutputDirectoryUpdate>{
+        if let Some(root)=&self.set_dir{return Some(OutputDirectoryUpdate::unified(root.clone()));}
+        if self.set_pia_dir.is_none()&&self.set_surfshark_dir.is_none()&&self.set_warp_dir.is_none()&&self.set_mrs_dir.is_none()&&self.set_doh_dir.is_none(){return None;}
+        Some(OutputDirectoryUpdate{pia:self.set_pia_dir.clone(),surfshark:self.set_surfshark_dir.clone(),warp:self.set_warp_dir.clone(),mrs:self.set_mrs_dir.clone(),doh:self.set_doh_dir.clone()})
+    }
+}
+fn save_output_cli(update:OutputDirectoryUpdate)->i32{
+    let mut log=match Capture::open(LogKind::Settings,None,false,|_|{}){
+        Ok(log)=>log,
+        Err(error)=>{eprintln!("Settings log: {error:#}");return 2;}
+    };
+    match output::save_update(update){
+        Ok(_)=>{
+            let message="輸出目錄設定已儲存；未指定的欄位保持不變。";
+            let _=log.emit(message);
+            println!("{message}");
+            0
+        },
+        Err(error)=>{
+            let message=format!("[ERROR] {error:#}");
+            let _=log.emit(&message);
+            eprintln!("{message}");
+            1
+        }
+    }
 }
 fn elevated_dispatch()->Option<i32>{
     use vpn_network_toolkit_core::windows::{safe_paths,uwp};
@@ -58,10 +98,33 @@ fn main()->std::process::ExitCode{
         return match gui::run(){Ok(())=>std::process::ExitCode::SUCCESS,Err(e)=>{eprintln!("{e:#}");std::process::ExitCode::FAILURE}};
     }
     let args=Args::parse();
-    let code=if args.mrs{mrs::local::run_cli(args.out_dir.as_deref())}else{
+    let code=if let Some(update)=args.output_update(){save_output_cli(update)}else if args.mrs{mrs::local::run_cli(args.out_dir.as_deref())}else{
         let timeout=Duration::from_secs_f64(args.timeout.unwrap_or(15.0));
         if args.warp_network{warp::run_warp_network_cli(args.out_dir.as_deref(),timeout,args.log_file.as_deref())}
         else{warp::run_warp_cli(args.out_dir.as_deref(),timeout,args.log_file.as_deref())}
     };
     std::process::ExitCode::from(code as u8)
+}
+
+#[cfg(test)]
+mod cli_tests{
+    use super::*;
+    #[test]
+    fn output_settings_modes_are_explicit(){
+        let common=Args::try_parse_from(["tool","--set-dir","P:\\Clash"]).unwrap().output_update().unwrap();
+        assert_eq!(common.pia.as_deref(),Some(r"P:\Clash"));
+        assert_eq!(common.doh.as_deref(),common.pia.as_deref());
+        let partial=Args::try_parse_from(["tool","--set-warp-dir","D:\\Warp","--set-mrs-dir","D:\\MRS"]).unwrap().output_update().unwrap();
+        assert_eq!(partial.warp.as_deref(),Some(r"D:\Warp"));
+        assert_eq!(partial.mrs.as_deref(),Some(r"D:\MRS"));
+        assert!(partial.pia.is_none()&&partial.doh.is_none());
+        let run=Args::try_parse_from(["tool","--mrs","--out-dir","D:\\MRS"]).unwrap();
+        assert!(run.mrs&&run.output_update().is_none());
+        for invalid in [
+            vec!["tool","--set-dir","P:\\Clash","--set-pia-dir","D:\\PIA"],
+            vec!["tool","--warp","--set-warp-dir","D:\\Warp"],
+            vec!["tool","--set-mrs-dir","D:\\MRS","--out-dir","D:\\MRS"],
+            vec!["tool","--mrs","--warp"],
+        ]{assert!(Args::try_parse_from(invalid).is_err());}
+    }
 }

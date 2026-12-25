@@ -2,6 +2,7 @@ use anyhow::{Context, Result};
 use serde_json::{Map, Value};
 use std::{fs, io::Write, path::{Path, PathBuf}};
 use crate::{controller, credentials};
+pub mod output;
 
 pub fn profile_path() -> Result<PathBuf> {
     Ok(crate::paths::roaming_root()?.join("local-mrs.json"))
@@ -54,7 +55,7 @@ pub fn load_settings() -> Result<Map<String, Value>> {
 }
 pub(crate) fn required_output_directory<'a>(value:Option<&'a Value>,name:&str)->Result<&'a str>{
     value.and_then(Value::as_str).map(str::trim).filter(|s|!s.is_empty())
-        .with_context(||format!("尚未設定 {name} 輸出目錄。請開啟 VPN Network Toolkit 完成初次設定，或使用 --out-dir 指定本次輸出目錄。"))
+        .with_context(||format!("尚未設定 {name} 輸出目錄。請使用 GUI、--set-dir 或 --set-{}-dir 儲存初次設定，或使用 --out-dir 指定本次輸出目錄。",name.to_ascii_lowercase()))
 }
 pub fn configured_warp_output()->Result<PathBuf>{
     let config=load_settings()?;
