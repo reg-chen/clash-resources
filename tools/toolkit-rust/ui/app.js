@@ -323,33 +323,39 @@ $("controller-form").onsubmit=e=>{e.preventDefault();work(async()=>{
   if(!await invoke("save_controller",{form:{mrs:$("controller-mrs").checked,warp:$("controller-warp").checked,url:$("controller-url").value,action:$("controller-secret-action").value}}))return;
   $("controller-dialog").close();log("controller","設定已儲存");
 })};
+let initialOutputTargets=null;
+function applyInitialOutput(result){
+  state.mrs.directory=result.mrs_directory??"";
+  $("mrs-dir").value=state.mrs.directory;
+  state.providers.warp={...state.providers.warp,out_dir:result.warp_directory??""};
+  if(activeProvider==="warp")$("warp-dir").value=state.providers.warp.out_dir;
+}
 async function showOutputSetup(){
-  const missing=state?.output_setup;
-  if(!missing)return;
-  const names=[missing.mrs?"MRS":null,missing.warp?"WARP":null].filter(Boolean);
-  $("output-setup-target").textContent="設定 "+names.join("、")+" 的輸出目錄；不會變更已儲存的路徑。關閉後不再提示。";
-  $("output-setup-root").value="P:\\Clash";
-  $("output-setup-status").textContent="";
-  // A platform window close also dismisses the one-time onboarding notice.
-  await invoke("mark_output_prompt_seen");
+  if(!state?.output_setup)return;
+  const setup=await invoke("begin_output_setup");
   state.output_setup=null;
+  if(!setup)return;
+  initialOutputTargets=setup.targets;
+  applyInitialOutput(setup.values);
+  const names=[setup.targets.mrs?"MRS":null,setup.targets.warp?"WARP":null].filter(Boolean);
+  $("output-setup-target").textContent="設定 "+names.join("、")+" 的輸出目錄；關閉則保留 "+setup.default_root+"，不會變更已儲存的路徑。";
+  $("output-setup-root").value=setup.default_root;
+  $("output-setup-status").textContent="";
   $("output-setup-dialog").showModal();
 }
 $("output-setup-form").onsubmit=e=>{
   e.preventDefault();
   work(async()=>{
     try{
-      const result=await invoke("save_initial_output",{root:$("output-setup-root").value.trim()});
-      state.mrs.directory=result.mrs_directory??"";
-      $("mrs-dir").value=state.mrs.directory;
-      state.providers.warp={...state.providers.warp,out_dir:result.warp_directory??""};
-      if(activeProvider==="warp")$("warp-dir").value=state.providers.warp.out_dir;
+      const result=await invoke("save_initial_output",{root:$("output-setup-root").value.trim(),targets:initialOutputTargets});
+      applyInitialOutput(result);
       $("output-setup-dialog").close();
     }catch(error){$("output-setup-status").textContent=String(error);throw error;}
   });
 };
 $("output-setup-close").onclick=()=>$("output-setup-dialog").close();
 $("output-setup-dialog").addEventListener("cancel",e=>{if(busy)e.preventDefault()});
+$("output-setup-dialog").addEventListener("close",()=>{initialOutputTargets=null;});
 // A hidden WebView may throttle animation frames; bound the paint barrier.
 function firstPaint(){
   return new Promise(resolve=>{

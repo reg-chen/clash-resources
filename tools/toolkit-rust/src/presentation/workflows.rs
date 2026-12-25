@@ -24,55 +24,85 @@ fn profile_with(form:&MrsSettings,confirmed_root:Option<&str>,build:bool)->Resul
     if build {mrs::local::validate(&profile)?;}
     Ok(profile)
 }
+const DEFAULT_OUTPUT_ROOT:&str=r"P:\Clash";
+#[derive(Clone,Copy,Debug,PartialEq,Eq,Deserialize,Serialize)]
+pub struct OutputTargets{mrs:bool,warp:bool}
 fn missing_path(value:Option<&Value>)->bool{
     value.and_then(Value::as_str).is_none_or(|p|p.trim().is_empty())
 }
-fn missing_outputs(profile:&Map<String,Value>,config:&Map<String,Value>)->(bool,bool){
-    (missing_path(profile.get("directory")),missing_path(config.get("providers").and_then(|p|p.get("warp")).and_then(|p|p.get("out_dir"))))
+fn warp_output(config:&Map<String,Value>)->Option<&Value>{
+    config.get("providers").and_then(|p|p.get("warp")).and_then(|p|p.get("out_dir"))
 }
-fn output_setup(profile:&Map<String,Value>,config:&Map<String,Value>)->Value{
-    let (mrs,warp)=missing_outputs(profile,config);
-    if config.get(settings::OUTPUT_PROMPT_SEEN).and_then(Value::as_bool)==Some(true)||(!mrs&&!warp){Value::Null}
-    else{json!({"mrs":mrs,"warp":warp})}
+fn missing_outputs(profile:&Map<String,Value>,config:&Map<String,Value>)->OutputTargets{
+    OutputTargets{mrs:missing_path(profile.get("directory")),warp:missing_path(warp_output(config))}
 }
-/// Persist presentation of the once-only prompt, even if the entire app is closed.
-pub fn mark_output_prompt_seen()->Result<()>{
-    let mut config=settings::load_settings()?;
-    if config.get(settings::OUTPUT_PROMPT_SEEN).and_then(Value::as_bool)!=Some(true){
-        config.insert(settings::OUTPUT_PROMPT_SEEN.into(),Value::Bool(true));
-        settings::save_settings(&config)?;
-    }
-    Ok(())
+impl OutputTargets{fn any(self)->bool{self.mrs||self.warp}}
+fn output_setup(profile:&Map<String,Value>,config:&Map<String,Value>)->Option<OutputTargets>{
+    let missing=missing_outputs(profile,config);
+    missing.any().then_some(missing)
 }
-/// Set only previously unset output roots. This never grants MRS takeover consent
-/// or creates provider files; the existing MRS workflow still asks before takeover.
-pub fn save_initial_output(root:PathBuf)->Result<Value>{
-    ensure!(root.is_absolute(),"請指定絕對輸出目錄");
-    let profile_path=settings::profile_path()?;
-    let mut profile=settings::load_profile(&profile_path)?;
-    let mut config=settings::load_settings()?;
-    let (mrs,warp)=missing_outputs(&profile,&config);
-    let original=profile.clone();
-    if mrs{
-        mrs::local::takeover_required(root.to_str().context("Invalid output path encoding")?)?;
+fn output_values(profile:&Map<String,Value>,config:&Map<String,Value>)->Value{
+    json!({"mrs_directory":profile.get("directory"),"warp_directory":warp_output(config)})
+}
+fn apply_output_root(profile:&mut Map<String,Value>,config:&mut Map<String,Value>,targets:OutputTargets,root:&std::path::Path)->Result<()>{
+    if targets.mrs{
         profile.insert("directory".into(),json!(root));
         profile.remove("takeover_root");
     }
-    if warp{
-        // The selected root is a settings value only; do not create directories.
-        settings::provider_entry(&mut config,"warp")?.insert("out_dir".into(),json!(root));
+    if targets.warp{settings::provider_entry(config,"warp")?.insert("out_dir".into(),json!(root));}
+    Ok(())
+}
+fn persist_output_root(profile_path:&std::path::Path,profile:&Map<String,Value>,original:&Map<String,Value>,config:&Map<String,Value>,targets:OutputTargets)->Result<()>{
+    if targets.mrs{settings::write_json(profile_path,profile)?;}
+    if targets.warp{
+        if let Err(error)=settings::save_settings(config){
+            if targets.mrs{settings::write_json(profile_path,original).context("儲存失敗，且無法回復 MRS 設定")?;}
+            return Err(error);
+        }
     }
-    config.insert(settings::OUTPUT_PROMPT_SEEN.into(),Value::Bool(true));
-    if mrs{settings::write_json(&profile_path,&profile)?;}
-    if let Err(error)=settings::save_settings(&config){
-        if mrs{settings::write_json(&profile_path,&original).context("儲存失敗，且無法回復 MRS 設定")?;}
-        return Err(error);
+    Ok(())
+}
+/// Write the default to previously unset fields before presenting the choice.
+/// Closing either the prompt or the app therefore leaves an initial setting.
+/// No output files are created, and no takeover consent is granted.
+pub fn begin_output_setup()->Result<Option<Value>>{
+    let profile_path=settings::profile_path()?;
+    let mut profile=settings::load_profile(&profile_path)?;
+    let mut config=settings::load_settings()?;
+    let targets=missing_outputs(&profile,&config);
+    if !targets.any(){return Ok(None);}
+    let original=profile.clone();
+    apply_output_root(&mut profile,&mut config,targets,std::path::Path::new(DEFAULT_OUTPUT_ROOT))?;
+    persist_output_root(&profile_path,&profile,&original,&config,targets)?;
+    Ok(Some(json!({"targets":targets,"default_root":DEFAULT_OUTPUT_ROOT,"values":output_values(&profile,&config)})))
+}
+fn still_initial(value:Option<&Value>)->bool{
+    value.and_then(Value::as_str)==Some(DEFAULT_OUTPUT_ROOT)
+}
+/// Replace the provisionally written default only for fields the prompt opened
+/// for, and only if another operation has not since changed that field.
+pub fn save_initial_output(root:PathBuf,targets:OutputTargets)->Result<Value>{
+    ensure!(root.is_absolute(),"請指定絕對輸出目錄");
+    if root!=std::path::Path::new(DEFAULT_OUTPUT_ROOT){
+        mrs::local::takeover_required(root.to_str().context("Invalid output path encoding")?)?;
     }
-    Ok(json!({"mrs_directory":profile.get("directory"),"warp_directory":config.get("providers").and_then(|p|p.get("warp")).and_then(|p|p.get("out_dir"))}))
+    let profile_path=settings::profile_path()?;
+    let mut profile=settings::load_profile(&profile_path)?;
+    let mut config=settings::load_settings()?;
+    let targets=OutputTargets{
+        mrs:targets.mrs&&still_initial(profile.get("directory")),
+        warp:targets.warp&&still_initial(warp_output(&config)),
+    };
+    let original=profile.clone();
+    apply_output_root(&mut profile,&mut config,targets,&root)?;
+    persist_output_root(&profile_path,&profile,&original,&config,targets)?;
+    Ok(output_values(&profile,&config))
 }
 pub fn initial_state()->Result<Value>{
     let profile=settings::initialize_profile()?;
-    let config=settings::load_settings()?;
+    let mut config=settings::load_settings()?;
+    // Remove the now-obsolete acknowledgement written by the previous release.
+    if config.remove("output_path_prompt_seen").is_some(){settings::save_settings(&config)?;}
     let catalog=mrs::source::default_definitions()?;
     let providers:Map<String,Value>=["pia","surfshark","warp"].into_iter().map(|name|{
         let old=config.get("providers").and_then(|p|p.get(name));
@@ -149,17 +179,20 @@ pub fn schedule_install(request:ScheduleForm)->Result<String>{
 #[cfg(test)]
 mod output_setup_tests{
     use super::*;
-    #[test]fn only_missing_and_not_seen(){
+    #[test]fn only_missing_fields_receive_a_default()->Result<()>{
         let mut profile=Map::new();
         let mut config=Map::new();
-        assert_eq!(output_setup(&profile,&config),json!({"mrs":true,"warp":true}));
+        assert_eq!(output_setup(&profile,&config),Some(OutputTargets{mrs:true,warp:true}));
         profile.insert("directory".into(),json!("configured"));
-        assert_eq!(output_setup(&profile,&config),json!({"mrs":false,"warp":true}));
-        settings::provider_entry(&mut config,"warp").unwrap().insert("out_dir".into(),json!("another"));
-        assert!(output_setup(&profile,&config).is_null());
+        let missing=output_setup(&profile,&config).unwrap();
+        assert_eq!(missing,OutputTargets{mrs:false,warp:true});
+        apply_output_root(&mut profile,&mut config,missing,std::path::Path::new(DEFAULT_OUTPUT_ROOT))?;
+        assert_eq!(profile["directory"],"configured");
+        assert_eq!(warp_output(&config).and_then(Value::as_str),Some(DEFAULT_OUTPUT_ROOT));
+        assert!(output_setup(&profile,&config).is_none());
+        assert!(still_initial(warp_output(&config)));
         profile.insert("directory".into(),json!(""));
-        assert_eq!(output_setup(&profile,&config),json!({"mrs":true,"warp":false}));
-        config.insert(settings::OUTPUT_PROMPT_SEEN.into(),json!(true));
-        assert!(output_setup(&profile,&config).is_null());
+        assert_eq!(output_setup(&profile,&config),Some(OutputTargets{mrs:true,warp:false}));
+        Ok(())
     }
 }

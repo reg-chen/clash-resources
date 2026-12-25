@@ -3,8 +3,6 @@ use serde_json::{Map, Value};
 use std::{fs, io::Write, path::{Path, PathBuf}};
 use crate::{controller, credentials};
 
-pub(crate) const OUTPUT_PROMPT_SEEN:&str="output_path_prompt_seen";
-
 pub fn profile_path() -> Result<PathBuf> {
     Ok(crate::paths::roaming_root()?.join("local-mrs.json"))
 }
