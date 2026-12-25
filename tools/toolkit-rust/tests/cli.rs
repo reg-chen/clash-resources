@@ -59,5 +59,9 @@ fn warp_without_configured_output_fails_before_network(){
     let status=Command::new(exe).arg("--warp").arg("--log-file").arg(&log)
         .env("APPDATA",dir.path()).env("LOCALAPPDATA",dir.path()).status().unwrap();
     assert_eq!(status.code(),Some(2));
-    assert!(std::fs::read_to_string(log).unwrap().contains("請先設定 WARP 輸出目錄"));
+    let message=std::fs::read_to_string(log).unwrap();
+    for expected in ["[ERROR]","WARP","--set-warp-dir","--set-dir","--out-dir"]{
+        assert!(message.contains(expected),"Missing {expected} in {message}");
+    }
+    assert!(!dir.path().join("reg-chen/VPN-Network-Toolkit/settings.json").exists());
 }

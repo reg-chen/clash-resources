@@ -59,6 +59,7 @@ jobs:
                       path.startsWith('tools/mrs-rust/') ||
                       path.startsWith('tools/toolkit-rust/src/mrs/') ||
                       path === 'tools/toolkit-rust/src/logging.rs' ||
+                      path === 'tools/toolkit-rust/src/paths.rs' ||
                       path === 'tools/toolkit-rust/scripts/collect-licenses.ps1' ||
                       path.startsWith('tools/toolkit-rust/licenses/') ||
                       path === 'tools/third-party-mrs-sources.json' ||
