@@ -303,11 +303,11 @@
         "rules/security/mrs/combined-ip.mrs",
         "rules/security/mrs/combined.mrs"
       ],
-      "pinned_source_url": "https://raw.githubusercontent.com/MetaMask/eth-phishing-detect/7d7bd12365a02508cbec2027898c1f2901fc27d7/src/config.json",
-      "source_commit_sha": "7d7bd12365a02508cbec2027898c1f2901fc27d7",
-      "source_commit_url": "https://github.com/MetaMask/eth-phishing-detect/commit/7d7bd12365a02508cbec2027898c1f2901fc27d7",
-      "source_sha256": "91225ce27a08cc8b5acd26c9a64537a257ca393d8134cef4af8d80f298088238",
-      "source_size_bytes": 3955456,
+      "pinned_source_url": "https://raw.githubusercontent.com/MetaMask/eth-phishing-detect/8af996b85d905df790cab3c91afd18c0fca462b2/src/config.json",
+      "source_commit_sha": "8af996b85d905df790cab3c91afd18c0fca462b2",
+      "source_commit_url": "https://github.com/MetaMask/eth-phishing-detect/commit/8af996b85d905df790cab3c91afd18c0fca462b2",
+      "source_sha256": "51ba7e5116c0a8528a3127afd62f8636b3eff9f604ea9962443c351661973bdb",
+      "source_size_bytes": 3954365,
       "source_snapshot_path": "sources/mrs/security-metamask.json",
       "source_url": "https://raw.githubusercontent.com/MetaMask/eth-phishing-detect/main/src/config.json"
     },
@@ -317,11 +317,11 @@
       "output_paths": [
         "rules/security/mrs/combined.mrs"
       ],
-      "pinned_source_url": "https://raw.githubusercontent.com/Phishing-Database/Phishing.Database/b7c9da956188299a3ff7651cb7bab499d0f7655f/phishing-domains-ACTIVE/phishing-domains-ACTIVE.manifest.txt",
-      "source_commit_sha": "b7c9da956188299a3ff7651cb7bab499d0f7655f",
-      "source_commit_url": "https://github.com/Phishing-Database/Phishing.Database/commit/b7c9da956188299a3ff7651cb7bab499d0f7655f",
-      "source_sha256": "198354e9a5f750189bf767c375a676ee0d9d9f6c9eb02f643f3b3a5f82569ee6",
-      "source_size_bytes": 11049386,
+      "pinned_source_url": "https://raw.githubusercontent.com/Phishing-Database/Phishing.Database/ee51993cc49aed8f8c501441c36684a42e3e908f/phishing-domains-ACTIVE/phishing-domains-ACTIVE.manifest.txt",
+      "source_commit_sha": "ee51993cc49aed8f8c501441c36684a42e3e908f",
+      "source_commit_url": "https://github.com/Phishing-Database/Phishing.Database/commit/ee51993cc49aed8f8c501441c36684a42e3e908f",
+      "source_sha256": "91c9a779ecbac09baaba6cf878190acc5130ea92369d20e379d1190c4dff2522",
+      "source_size_bytes": 11048807,
       "source_snapshot_path": "sources/mrs/security-phishing.txt",
       "source_url": "https://raw.githubusercontent.com/Phishing-Database/Phishing.Database/master/phishing-domains-ACTIVE/phishing-domains-ACTIVE.manifest.txt"
     },
@@ -375,8 +375,8 @@
     },
     {
       "path": "rules/security/mrs/combined.mrs",
-      "sha256": "86c0a1ec55ac8baf19cf81be6d1fcad5042420cb7b8e9736fd48aeaca37c9b15",
-      "size_bytes": 9910117
+      "sha256": "e1b9932a7282d877e73ef9ac6196d2c362b278e5974a3d5ad1c3125558587e82",
+      "size_bytes": 9913464
     }
   ],
   "schema": 2
