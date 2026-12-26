@@ -370,7 +370,9 @@ jobs:
           files=release-files
           audit=build-audit
           exe=VPN-Network-Toolkit.exe
-          tag="toolkit-build-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          tag=latest
+          stage="toolkit-build-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          title="VPN Network Toolkit"
           repo="$GITHUB_REPOSITORY"
           test -s "$files/$exe"
           test -s "$audit/executable.txt"
@@ -378,15 +380,32 @@ jobs:
           test -s "$audit/THIRD_PARTY_LICENSES.txt"
 
           # A manual rerun of old code must not replace a newer published revision.
-          managed="$(gh api --paginate "repos/$repo/releases?per_page=100" --jq '.[] | select(.tag_name | test("^toolkit-build-[0-9]+-[0-9]+$")) | [.tag_name, .draft] | @tsv')"
+          releases="$(gh api --paginate "repos/$repo/releases?per_page=100" | jq -s 'add // []')"
+          current="$(jq -c --arg tag "$tag" '.[] | select(.tag_name == $tag)' <<< "$releases")"
+          if [[ -n "$current" ]]; then
+            jq -e --arg title "$title" '.name == $title and .draft == false and .immutable != true' <<< "$current" >/dev/null
+          fi
+          managed="$(jq -r '.[] | select(.tag_name | test("^toolkit-build-[0-9]+-[0-9]+$")) | [.tag_name, .draft] | @tsv' <<< "$releases")"
+          # A previous attempt may have moved the tag but failed to publish the draft.
+          ref_sha="$(gh api "repos/$repo/git/matching-refs/tags/latest" --jq '.[] | select(.ref == "refs/tags/latest") | .object.sha')"
+          check_revision() {
+            local relation
+            relation="$(gh api "repos/$repo/compare/$GITHUB_SHA...$1" --jq .status)"
+            case "$relation" in
+              behind|identical) ;;
+              ahead|diverged) echo "::notice::Keeping newer or divergent Toolkit release."; exit 0 ;;
+              *) echo "::error::Unexpected comparison result"; exit 1 ;;
+            esac
+          }
+          if [[ -n "$ref_sha" ]]; then
+            check_revision "$ref_sha"
+          elif [[ -n "$current" ]]; then
+            echo "::error::Published latest release is missing its tag"; exit 1
+          fi
           while IFS=$'\t' read -r previous draft; do
             [[ -n "$previous" && "$draft" == false ]] || continue
             previous_sha="$(gh api "repos/$repo/commits/$previous" --jq .sha)"
-            relation="$(gh api "repos/$repo/compare/$GITHUB_SHA...$previous_sha" --jq .status)"
-            if [[ "$relation" == ahead || "$relation" == diverged ]]; then
-              echo "::notice::Release $previous is newer or divergent; leaving it in place."
-              exit 0
-            fi
+            check_revision "$previous_sha"
           done <<< "$managed"
 
           # Match the executable against the hash recorded by the Windows smoke test.
@@ -410,20 +429,31 @@ jobs:
           - Cargo.lock: exact build lockfile; place in tools/toolkit-rust/ / 本次建置鎖定檔
           EOF
 
-          # Stage the release first. A failed upload must not remove the previous release.
-          gh release create "$tag" "$files/$exe" "$files/SHA256SUMS" "$files/THIRD_PARTY_LICENSES.txt" "$files/GPL-3.0.txt" "$files/Cargo.lock" \
-            --repo "$repo" --target "$GITHUB_SHA" --title "VPN Network Toolkit" \
+          # Upload under a private draft name. Only the published release uses the rolling tag.
+          gh release create "$stage" "$files/$exe" "$files/SHA256SUMS" "$files/THIRD_PARTY_LICENSES.txt" "$files/GPL-3.0.txt" "$files/Cargo.lock" \
+            --repo "$repo" --target "$GITHUB_SHA" --title "$title" \
             --notes-file release-notes.md --draft --latest=false
-          gh release edit "$tag" --repo "$repo" --draft=false --latest
+          draft_id="$(gh api --paginate "repos/$repo/releases?per_page=100" | jq -r --arg stage "$stage" '.[] | select(.tag_name == $stage and .draft) | .id')"
+          [[ "$draft_id" =~ ^[0-9]+$ ]]
+          # Replace the release without deleting the tag. A rerun can finish an interrupted cutover.
+          if [[ -n "$current" ]]; then
+            current_id="$(jq -er '.id' <<< "$current")"
+            gh api --method DELETE "repos/$repo/releases/$current_id" --silent
+          fi
+          if [[ -n "$ref_sha" && "$ref_sha" != "$GITHUB_SHA" ]]; then
+            gh api --method PATCH "repos/$repo/git/refs/tags/$tag" -f sha="$GITHUB_SHA" -F force=true --silent
+          fi
+          gh api --method PATCH "repos/$repo/releases/$draft_id" -f tag_name="$tag" \
+            -f target_commitish="$GITHUB_SHA" -F draft=false -f make_latest=true --silent
           published="$(gh api "repos/$repo/releases/tags/$tag")"
-          jq -e --arg tag "$tag" --arg exe "$exe" --arg digest "sha256:$actual" '
-            .tag_name == $tag and .draft == false and .prerelease == false and
+          jq -e --arg tag "$tag" --argjson id "$draft_id" --arg exe "$exe" --arg digest "sha256:$actual" '
+            .id == $id and .tag_name == $tag and .draft == false and .prerelease == false and
             ([.assets[] | select(.state == "uploaded" and .size > 0) | .name] | sort) ==
               ([$exe,"SHA256SUMS","THIRD_PARTY_LICENSES.txt","GPL-3.0.txt","Cargo.lock"] | sort) and
             ([.assets[] | select(.name == $exe) | .digest][0] | . == null or . == $digest)
           ' <<< "$published" >/dev/null
           [[ "$(gh api "repos/$repo/releases/latest" --jq .tag_name)" == "$tag" ]]
-          [[ "$(gh api "repos/$repo/commits/$tag" --jq .sha)" == "$GITHUB_SHA" ]]
+          [[ "$(gh api "repos/$repo/git/ref/tags/$tag" --jq .object.sha)" == "$GITHUB_SHA" ]]
 
           # Only delete Toolkit releases from this workflow's reserved namespace.
           # Unrelated releases/tags are never touched.
