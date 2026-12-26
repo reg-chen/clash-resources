@@ -303,11 +303,11 @@
         "rules/security/mrs/combined-ip.mrs",
         "rules/security/mrs/combined.mrs"
       ],
-      "pinned_source_url": "https://raw.githubusercontent.com/MetaMask/eth-phishing-detect/1237be1ae9e49a4e72f07626416333da409731fb/src/config.json",
-      "source_commit_sha": "1237be1ae9e49a4e72f07626416333da409731fb",
-      "source_commit_url": "https://github.com/MetaMask/eth-phishing-detect/commit/1237be1ae9e49a4e72f07626416333da409731fb",
-      "source_sha256": "1ea98da6ec4a1dca33d338eb510b95422e1a7baea9e6bcef5f93682a6fe3d4cd",
-      "source_size_bytes": 3950451,
+      "pinned_source_url": "https://raw.githubusercontent.com/MetaMask/eth-phishing-detect/82786ecb2fc49ef2cb5af459cec2dde1bff75606/src/config.json",
+      "source_commit_sha": "82786ecb2fc49ef2cb5af459cec2dde1bff75606",
+      "source_commit_url": "https://github.com/MetaMask/eth-phishing-detect/commit/82786ecb2fc49ef2cb5af459cec2dde1bff75606",
+      "source_sha256": "706d5fa4e8b78f716a1c7bd81b18476312497b3b5b7ca8a5d8e7930a722c75f6",
+      "source_size_bytes": 3950845,
       "source_snapshot_path": "sources/mrs/security-metamask.json",
       "source_url": "https://raw.githubusercontent.com/MetaMask/eth-phishing-detect/main/src/config.json"
     },
@@ -375,8 +375,8 @@
     },
     {
       "path": "rules/security/mrs/combined.mrs",
-      "sha256": "8c36ffaf51c47b3015292a2cc7012612ce6ae35859f2491a0ce6b2574fb52045",
-      "size_bytes": 9905231
+      "sha256": "b54724a5968c1cce1b4ea48c8afa9243c9f11d76aed6683c653f98d4be0f04cc",
+      "size_bytes": 9903861
     }
   ],
   "schema": 2
