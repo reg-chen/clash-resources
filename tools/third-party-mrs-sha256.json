@@ -2,7 +2,7 @@
   "ads-antiad": "4729c3e36616645c561d8b8d11801452ddb4d8a596a09e737f358ef623384c1a",
   "ads-loyalsoldier": "5fa70ed790f1b772822f981fdc393a14a86881d1ba5c7ac43f59e10901c08bf9",
   "ads-popup": "fdcca712ecba5e879ee8f7510e9edad29d09fe5a7c2e89d280679cfb9be14d3a",
-  "privacy-cname-adguard": "dfc09ab6e39e87c5ab7354fd0137ddf6abc74acf8b7dd37e0e1a486ab8632488",
+  "privacy-cname-adguard": "327011aaa009e42f87332297589c5cbdfbe9b30bd4beeca7722a921af4b67c6d",
   "privacy-native-amazon": "0703a169b4a7a54a1ca678235c632d6e6a34a8ac6b4bed9425fe9708e82f5b8a",
   "privacy-native-apple": "cb58800d0effe78a4ac52e4cb5490441f4a6f980be0970008625a2d83d614e6a",
   "privacy-native-huawei": "85e9c89e072dbecfa4c737531bb9a831f4ca86a3d20f18c80e69e774b96e554b",
@@ -20,7 +20,7 @@
   "security-ip-feodo": "7c72fe807208617db78267d93ec45b2ef020c7cbcd2127b271d57a659f300bd8",
   "security-ip-hagezi": "9dbb09d75cbdc4f77b5872c2b98c6683a4c247d27963469f56984ac8db1f698a",
   "security-ip-phishing": "e04cf6bf2f80cdf24c4e4fac2d08d4201e5a7ab52c4b7496364f0bc988f82e93",
-  "security-metamask": "e82c60a8834b070130d7b951f69c3fa68516a8b1e2c2618ec277e3ec19344f30",
-  "security-phishing": "289639b2e9ed4a35ded59d26bae5837f780966dcb0e73a176d41e18285d0c159",
+  "security-metamask": "7ac275f92f63a7c0cd10e4d6df8a6747ca183ce5ff24a5f8f3dd7781f02bdb2b",
+  "security-phishing": "bc0a6a7115dd08f051737f7b4b3d8e83a87ae0d78a3a48b1e3f2c2db92ca28d6",
   "security-threat": "59310c70069b6c24e3c4eab414c3c0b98e65ed5776ccea0e4ea14233aa4778da"
 }
