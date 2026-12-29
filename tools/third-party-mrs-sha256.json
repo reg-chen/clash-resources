@@ -1,7 +1,7 @@
 {
   "ads-antiad": "1c3cd0a1f39318abf289a30b36ad8d00f9a9a834c01cd6e94eec27bb0a7fb1a2",
   "ads-loyalsoldier": "6c193bf5bcab8139a2df2f9c74c4ac61fc72ecfd26eb39a87dd3c92b3f641213",
-  "ads-popup": "398f2dfe60967133ba4388b1d00ca370f7aa7d2a0e856bb3015634ac0f9aa75e",
+  "ads-popup": "6a0f622bccf0527611b13c3acdc0900e947d941173c814c94a18a2e5842871e9",
   "privacy-cname-adguard": "327011aaa009e42f87332297589c5cbdfbe9b30bd4beeca7722a921af4b67c6d",
   "privacy-native-amazon": "0703a169b4a7a54a1ca678235c632d6e6a34a8ac6b4bed9425fe9708e82f5b8a",
   "privacy-native-apple": "cb58800d0effe78a4ac52e4cb5490441f4a6f980be0970008625a2d83d614e6a",
@@ -14,13 +14,13 @@
   "privacy-native-vivo": "893fe760641bd3569d92f7f59524c02a860b4ad3f3e1806fd75148bfed6c9b58",
   "privacy-native-winoffice": "ee49817a572ae9d04ad764f579c300774f0cc6ef000731520edc98da18d72919",
   "privacy-native-xiaomi": "0ae95a5b4bfb22eef19731dc871b786b38a728f38349be4777eb531335756c7a",
-  "security-dyndns": "120ed6c7c2c17cf13443dfec9c9dde7e427d7737eb8a0061e3a2109df384208f",
-  "security-fake": "659271db8abaa7ae490e3a357d51f8efc6f0b2f0fb48588a7f429f502743a25a",
+  "security-dyndns": "e8de9111e2e855878bc5902f15260b1443e0cc1f8c693dd77ab62e0ee9a290d7",
+  "security-fake": "0b2ddfa008bb235a8197bef38adfdd298522447036b7b71fc38a7d331f167dc9",
   "security-hoster": "8c9df98484ba6dbef6c5e690826c0a2d21292ba10dda765b0e55e632ff75c85d",
   "security-ip-feodo": "7c72fe807208617db78267d93ec45b2ef020c7cbcd2127b271d57a659f300bd8",
-  "security-ip-hagezi": "8df882e2f8fbcdb9413acdbdac6df4c0ab0785b15d946f4b0783a60572593c38",
+  "security-ip-hagezi": "37352be3e1ca555507237893b812d9f36890409cdf8f5e707049509c2caf33a0",
   "security-ip-phishing": "e04cf6bf2f80cdf24c4e4fac2d08d4201e5a7ab52c4b7496364f0bc988f82e93",
-  "security-metamask": "7d0400c6e0a49db11f20ae24f429f239861e43cc9ebb2683121881e70c08dc1a",
+  "security-metamask": "db0bf8711e9ba77b9575004559bf402a87a7345a59605785e86321f92a06a458",
   "security-phishing": "bc0a6a7115dd08f051737f7b4b3d8e83a87ae0d78a3a48b1e3f2c2db92ca28d6",
-  "security-threat": "f65679a20733f112c690c6e06e89d01de4dc509dd942a4fce0672dd4c90c3363"
+  "security-threat": "e9e1458fcbea91c76f63d048984eaa1524ff8cce048548a5ecc865c371f24646"
 }
