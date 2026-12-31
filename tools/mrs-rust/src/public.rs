@@ -2,7 +2,7 @@
 //! separate standalone iOS output, and the existing schema-2 manifest.
 //! The checkout is a candidate tree. Git commits only after complete validation.
 use anyhow::{ensure,Context,Result};
-use reqwest::blocking::Client;
+use reqwest::{blocking::Client,StatusCode};
 use serde_json::{json,Map,Value};
 use std::{collections::{BTreeMap,BTreeSet},fs,io::Read,path::{Path,PathBuf},process::Command,time::Duration};
 use crate::{build,logging::Sink,merge::{CATEGORIES,OUTPUTS,ExternalConverter},source::{self,Fetcher,Source},provenance::{self,Input,MANIFEST,HASHES}};
@@ -46,19 +46,26 @@ fn pinned(s:&Source,sha:&str)->Result<(String,String)>{
     let [owner,repo,_,path]=raw_parts(s.url())?;
     Ok((format!("https://raw.githubusercontent.com/{owner}/{repo}/{sha}/{path}"),format!("https://github.com/{owner}/{repo}/commit/{sha}")))
 }
-fn revision(client:&Client,s:&Source,cache:&mut BTreeMap<String,String>)->Result<String>{
+fn revision(client:&Client,s:&Source,cache:&mut BTreeMap<String,Option<String>>)->Result<String>{
     let [owner,repo,branch,_]=raw_parts(s.url())?;
     let key=format!("{owner}/{repo}/{branch}");
-    if let Some(v)=cache.get(&key){return Ok(v.clone())}
+    if let Some(v)=cache.get(&key){
+        return v.clone().ok_or_else(||source::UpstreamHttpStatus::new(s.name(),StatusCode::NOT_FOUND).into());
+    }
     let url=format!("https://api.github.com/repos/{owner}/{repo}/commits/{branch}");
     let mut request=client.get(url).header("Accept","application/vnd.github+json");
     if let Ok(token)=std::env::var("GH_TOKEN"){if !token.is_empty(){request=request.bearer_auth(token);}}
-    let resp=request.send()?.error_for_status()?;
+    let resp=request.send()?;
+    if resp.status()==StatusCode::NOT_FOUND{
+        cache.insert(key,None);
+        return Err(source::UpstreamHttpStatus::new(s.name(),StatusCode::NOT_FOUND).into());
+    }
+    let resp=resp.error_for_status()?;
     let mut raw=Vec::new();resp.take(2*1024*1024+1).read_to_end(&mut raw)?;
     ensure!(raw.len()<=2*1024*1024,"Oversized revision response");
     let v:Value=serde_json::from_slice(&raw)?;
     let sha=v["sha"].as_str().filter(|v|sha40(v)).context("Invalid GitHub revision response")?.to_owned();
-    cache.insert(key,sha.clone());Ok(sha)
+    cache.insert(key,Some(sha.clone()));Ok(sha)
 }
 fn read_manifest(root:&Path)->Result<Value>{
     let v:Value=serde_json::from_slice(&fs::read(root.join(MANIFEST))?)?;
@@ -199,6 +206,56 @@ fn compile_standalone(compiler:&Path,stage:&Path,entry:&Entry,input:&Value,old:&
     record["build_fingerprint"]=fingerprint;
     Ok(record)
 }
+/// A 404 is an availability failure, not a new empty feed. Reuse only the
+/// previously published snapshot whose exact registered identity and hashes
+/// have been verified; never relabel archived bytes with the current revision.
+fn prepare_input(root:&Path,stage:&Path,entry:&Entry,prior:Option<&Value>,offline:bool,
+    sink:&mut dyn Sink,fetch:impl FnOnce(&mut dyn Sink)->Result<(Vec<u8>,Option<String>)>)->Result<Input>{
+    let s=&entry.source;
+    let (raw,sha,record_source,reused)=if offline{
+        let p=prior.context("Missing published input for offline check")?;
+        (read_prior(root,entry,p,true)?,p["source_commit_sha"].as_str().map(str::to_owned),archived_source(s,p,true)?,true)
+    }else{
+        match fetch(sink){
+            Ok((raw,sha))=>(raw,sha,s.clone(),false),
+            Err(error) if source::UpstreamHttpStatus::is_not_found(&error)=>{
+                let p=prior.with_context(||format!("{}: HTTP 404; no verified previous snapshot",s.name()))?;
+                let raw=read_prior(root,entry,p,false)
+                    .with_context(||format!("{}: HTTP 404; previous snapshot cannot be reused",s.name()))?;
+                let sha=p["source_commit_sha"].as_str().map(str::to_owned);
+                sink.emit(&format!("::warning::{}: upstream HTTP 404; retaining last verified snapshot (SHA256 {}). Not refreshed.",
+                    s.name(),p["source_sha256"].as_str().unwrap_or("unknown")))?;
+                (raw,sha,s.clone(),true)
+            }
+            Err(error)=>return Err(error),
+        }
+    };
+    ensure!(raw.len()>=10,"Empty source: {}",s.name());
+    let mut input=Input::record(&record_source,&raw,stage)?;
+    input.output_paths=output_paths(entry);
+    if let Some(mut sha)=sha{
+        if !reused{
+            if let Some(p)=prior{
+                if p["source_sha256"]==input.source_sha256 && p["source_size_bytes"]==input.source_size_bytes && p["source_url"]==s.url(){
+                    if let Some(previous)=p["source_commit_sha"].as_str(){sha=previous.to_owned();}
+                }
+            }
+        }
+        let (url,page)=pinned(&record_source,&sha)?;
+        input.source_commit_sha=Some(sha);input.pinned_source_url=Some(url);input.source_commit_url=Some(page);
+    }
+    if reused{
+        let p=prior.context("Missing previous source provenance")?;
+        ensure!(p["source_sha256"]==input.source_sha256 && p["source_size_bytes"]==input.source_size_bytes,
+            "Previous snapshot changed while reading: {}",s.name());
+    }
+    Ok(input)
+}
+fn read_prior(root:&Path,entry:&Entry,p:&Value,allow_legacy:bool)->Result<Vec<u8>>{
+    verify_record(root,entry,p,allow_legacy)?;
+    let rel=p["source_snapshot_path"].as_str().context("Missing snapshot path")?;
+    Ok(fs::read(checked(root,rel)?)?)
+}
 pub fn build_public(root:&Path,compiler:&Path,offline:bool,sink:&mut impl Sink)->Result<()>{
     let registry=entries(root)?;
     verify_profiles(root)?;
@@ -213,29 +270,13 @@ pub fn build_public(root:&Path,compiler:&Path,offline:bool,sink:&mut impl Sink)-
     for entry in &registry{
         let s=&entry.source;
         let prior=previous_input(&old,s.name());
-        let (raw,sha)=if offline{
-            let p=prior.context("Missing published input for offline check")?;
-            (fs::read(checked(root,p["source_snapshot_path"].as_str().context("Missing snapshot path")?)?)?,p["source_commit_sha"].as_str().map(str::to_owned))
-        }else if s.live(){(fetcher.fetch(s,3,sink)?,None)}else{
+        let input=prepare_input(root,stage.path(),entry,prior,offline,sink,|sink|{
+            if s.live(){return Ok((fetcher.fetch(s,3,sink)?,None));}
             let sha=revision(&api,s,&mut revisions)?;
             let (url,_)=pinned(s,&sha)?;
             let mut pinned_source=s.clone();pinned_source.entry.insert("source".into(),json!(url));
-            (source::fetch_payload(&pinned_source,&fetcher,3,sink)?,Some(sha))
-        };
-        ensure!(raw.len()>=10,"Empty source");
-        // Offline parity must not relabel legacy snapshot bytes as a new manifest.
-        let record_source=if offline{archived_source(s,prior.context("Missing prior input")?,true)?}else{s.clone()};
-        let mut input=Input::record(&record_source,&raw,stage.path())?;
-        input.output_paths=output_paths(entry);
-        if let Some(mut sha)=sha{
-            if let Some(p)=prior{
-                if p["source_sha256"]==input.source_sha256 && p["source_size_bytes"]==input.source_size_bytes && p["source_url"]==s.url(){
-                    if let Some(previous)=p["source_commit_sha"].as_str(){sha=previous.to_owned();}
-                }
-            }
-            let (url,page)=pinned(&record_source,&sha)?;
-            input.source_commit_sha=Some(sha);input.pinned_source_url=Some(url);input.source_commit_url=Some(page);
-        }
+            Ok((source::fetch_payload(&pinned_source,&fetcher,3,sink)?,Some(sha)))
+        })?;
         inputs.push(input);
     }
     let mut prepared=build::Prepared{stage,inputs,pending_cache:Vec::new()};
@@ -310,6 +351,85 @@ mod tests{
         assert!(!archived.multipart());
         assert!(pinned(&archived,&"a".repeat(40))?.0.ends_with("/feed.txt"));
         assert!(archived_source(&s,&json!({"source_url":"https://raw.githubusercontent.com/a/b/main/other.txt"}),true).is_err());
+        Ok(())
+    }
+    #[derive(Default)]
+    struct Log(Vec<String>);
+    impl Sink for Log {
+        fn emit(&mut self,message:&str)->Result<()> { self.0.push(message.into());Ok(()) }
+    }
+    fn test_entry(name:&str,path:&str)->Entry{
+        let original=json!({"name":name,"source":format!("https://raw.githubusercontent.com/a/b/main/{path}"),"format":"text"}).as_object().unwrap().clone();
+        Entry{source:Source{entry:original.clone()},original,target:None}
+    }
+    fn previous(root:&Path,e:&Entry,raw:&[u8])->Result<Value>{
+        let mut i=Input::record(&e.source,raw,root)?;
+        let sha="a".repeat(40);
+        let (url,page)=pinned(&e.source,&sha)?;
+        i.source_commit_sha=Some(sha);
+        i.pinned_source_url=Some(url);
+        i.source_commit_url=Some(page);
+        Ok(serde_json::to_value(i)?)
+    }
+    #[test]fn http_404_reuses_verified_snapshot_and_other_sources_continue()->Result<()>{
+        let root=tempfile::tempdir()?;
+        let stage=tempfile::tempdir()?;
+        let e=test_entry("security-test","feed.txt");
+        let old=previous(root.path(),&e,b"example.com\n")?;
+        let mut sink=Log::default();
+        let i=prepare_input(root.path(),stage.path(),&e,Some(&old),false,&mut sink,|_|{
+            Err(source::UpstreamHttpStatus::new("security-test",StatusCode::NOT_FOUND).into())
+        })?;
+        assert_eq!(serde_json::to_value(&i)?,old);
+        assert_eq!(fs::read(stage.path().join(i.snapshot_path()?))?,b"example.com\n");
+        assert!(sink.0[0].starts_with("::warning::") && sink.0[0].contains("Not refreshed"));
+        let sibling=test_entry("security-other","other.txt");
+        let fresh=prepare_input(root.path(),stage.path(),&sibling,None,false,&mut sink,|_|Ok((b"new.example.com\n".to_vec(),Some("b".repeat(40)))))?;
+        assert_eq!(fresh.source_commit_sha.as_deref(),Some("b".repeat(40).as_str()));
+        assert_ne!(fresh.source_sha256,i.source_sha256);
+        assert_eq!(sink.0.len(),1);
+        Ok(())
+    }
+    #[test]fn http_404_missing_or_corrupt_or_changed_identity_fails_closed()->Result<()>{
+        let root=tempfile::tempdir()?;
+        let stage=tempfile::tempdir()?;
+        let e=test_entry("security-test","feed.txt");
+        let old=previous(root.path(),&e,b"example.com\n")?;
+        let mut sink=Log::default();
+        let not_found=|_:&mut dyn Sink|Err(source::UpstreamHttpStatus::new("security-test",StatusCode::NOT_FOUND).into());
+        assert!(prepare_input(root.path(),stage.path(),&e,None,false,&mut sink,not_found).is_err());
+        let other=test_entry("security-test","different.txt");
+        assert!(prepare_input(root.path(),stage.path(),&other,Some(&old),false,&mut sink,not_found).is_err());
+        fs::write(root.path().join("sources/mrs/security-test.txt"),b"different.example.com\n")?;
+        assert!(prepare_input(root.path(),stage.path(),&e,Some(&old),false,&mut sink,not_found).is_err());
+        assert!(sink.0.is_empty());
+        Ok(())
+    }
+    #[test]fn only_typed_not_found_allows_fallback()->Result<()>{
+        let root=tempfile::tempdir()?;
+        let stage=tempfile::tempdir()?;
+        let e=test_entry("security-test","feed.txt");
+        let old=previous(root.path(),&e,b"example.com\n")?;
+        let mut sink=Log::default();
+        for status in [StatusCode::FORBIDDEN,StatusCode::TOO_MANY_REQUESTS,StatusCode::BAD_GATEWAY]{
+            let result=prepare_input(root.path(),stage.path(),&e,Some(&old),false,&mut sink,|_|Err(source::UpstreamHttpStatus::new("security-test",status).into()));
+            assert!(result.is_err());
+        }
+        assert!(prepare_input(root.path(),stage.path(),&e,Some(&old),false,&mut sink,|_|Err(anyhow::anyhow!("404 in validation error"))).is_err());
+        assert!(sink.0.is_empty());
+        Ok(())
+    }
+    #[test]fn cached_repository_404_is_reused_without_network()->Result<()>{
+        let e=test_entry("security-test","feed.txt");
+        let client=Client::new();
+        let mut cache=BTreeMap::from([("a/b/main".into(),None)]);
+        let error=revision(&client,&e.source,&mut cache).unwrap_err();
+        assert!(source::UpstreamHttpStatus::is_not_found(&error));
+        let other=test_entry("security-other","other.txt");
+        let error=revision(&client,&other.source,&mut cache).unwrap_err();
+        assert!(source::UpstreamHttpStatus::is_not_found(&error));
+        assert_eq!(cache.len(),1);
+        assert!(source::UpstreamHttpStatus::is_not_found(&anyhow::Error::new(source::UpstreamHttpStatus::new("security-test",StatusCode::NOT_FOUND)).context("multipart member")));
         Ok(())
     }
     #[test]fn public_pinning()->Result<()>{

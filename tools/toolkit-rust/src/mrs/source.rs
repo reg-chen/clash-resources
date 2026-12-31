@@ -217,6 +217,28 @@ pub fn select(ids: &[String]) -> Result<Vec<Source>> {
     Ok(selected)
 }
 
+/// Preserve the HTTP status without exposing a private URL or credentials.
+#[derive(Debug)]
+pub struct UpstreamHttpStatus {
+    name: String,
+    status: StatusCode,
+}
+impl UpstreamHttpStatus {
+    pub fn new(name: &str, status: StatusCode) -> Self {
+        Self { name: name.into(), status }
+    }
+    pub fn is_not_found(error: &anyhow::Error) -> bool {
+        error.chain().any(|cause| cause.downcast_ref::<Self>()
+            .is_some_and(|e| e.status == StatusCode::NOT_FOUND))
+    }
+}
+impl std::fmt::Display for UpstreamHttpStatus {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}: upstream HTTP {}", self.name, self.status)
+    }
+}
+impl std::error::Error for UpstreamHttpStatus {}
+
 pub trait Fetcher {
     fn fetch(&self, source: &Source, attempts: u32, sink: &mut dyn Sink) -> Result<Vec<u8>>;
 }
@@ -306,7 +328,7 @@ impl Fetcher for HttpFetcher {
                         let transient = matches!(status, StatusCode::REQUEST_TIMEOUT | StatusCode::INTERNAL_SERVER_ERROR | StatusCode::BAD_GATEWAY | StatusCode::SERVICE_UNAVAILABLE | StatusCode::GATEWAY_TIMEOUT)
                             && !response.headers().contains_key(RETRY_AFTER)
                             && response.headers().get("x-ratelimit-remaining").and_then(|v| v.to_str().ok()) != Some("0");
-                        if !transient { bail!("{}: upstream HTTP {status}", source.name()); }
+                        if !transient { return Err(UpstreamHttpStatus::new(source.name(),status).into()); }
                         true
                     }
                 }
