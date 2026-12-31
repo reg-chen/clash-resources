@@ -12,6 +12,7 @@ on:
   workflow_dispatch:
 permissions:
   contents: write
+  actions: write
 concurrency:
   group: third-party-mrs
   cancel-in-progress: false
@@ -124,6 +125,7 @@ jobs:
           printf 'downloaded=%s\n' "$downloaded" >> "$GITHUB_OUTPUT"
           printf '**Mihomo binary:** %s\n' "$source_label" >> "$GITHUB_STEP_SUMMARY"
       - name: Cache newly verified Mihomo
+        id: mihomo_saved
         if: steps.builder.outputs.ready == 'true' && steps.mihomo.outputs.downloaded == 'true'
         uses: actions/cache/save@v5
         continue-on-error: true
@@ -241,3 +243,16 @@ jobs:
           git diff --name-only HEAD^ HEAD -- rules/ads/mrs rules/privacy/mrs rules/security/mrs > /tmp/mrs-changed
           (cd tools/bin && sha256sum -c SHA256SUMS)
           tools/bin/mrs-builder-linux-x64 purge /tmp/mrs-changed --verify-domain
+
+
+      - name: Verify cache cleanup boundaries
+        id: cache_test
+        if: steps.mihomo_saved.outcome == 'success'
+        continue-on-error: true
+        run: python3 -B .github/scripts/test_action_caches.py
+      - name: Retain current Mihomo and one verified fallback
+        if: steps.cache_test.outcome == 'success'
+        continue-on-error: true
+        env:
+          MIHOMO_KEY: mihomo-linux-amd64-stable-v1-${{ steps.mihomo_release.outputs.tag }}
+        run: python3 .github/scripts/prune-action-caches.py mihomo --mihomo-key "$MIHOMO_KEY"

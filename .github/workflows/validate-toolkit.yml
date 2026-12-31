@@ -9,6 +9,9 @@ on:
       - "tools/third-party-mrs-sources.json"
       - "rules/*/custom.txt"
       - ".github/workflows/validate-toolkit.yml"
+      - ".github/actions/cargo-dependency-cache/**"
+      - ".github/scripts/cargo-dependency-cache.py"
+      - ".github/scripts/prune-action-caches.py"
   workflow_dispatch:
 
 permissions:
@@ -36,6 +39,8 @@ jobs:
         with:
           sparse-checkout: |
             tools/toolkit-rust
+            .github/actions/cargo-dependency-cache/
+            .github/scripts/cargo-dependency-cache.py
             tools/third-party-mrs-sources.json
             rules/security/custom.txt
             rules/privacy/custom.txt
@@ -54,9 +59,18 @@ jobs:
         shell: pwsh
         run: ./scripts/build-icon.ps1
       - name: Resolve build inputs
+        id: rust
         run: |
           rustc --version
-          cargo generate-lockfile
+          "version=$(rustc --version)" >> $env:GITHUB_OUTPUT
+      - name: Restore Cargo dependencies
+        id: cargo_cache
+        uses: ./.github/actions/cargo-dependency-cache
+        continue-on-error: true
+        with:
+          mode: restore
+          crate: toolkit
+          key: toolkit-rust-v3-${{ runner.os }}-${{ runner.arch }}-${{ steps.rust.outputs.version }}-${{ hashFiles('tools/toolkit-rust/Cargo.toml', 'tools/toolkit-rust/Cargo.lock') }}
       - name: Build and test core
         run: cargo test --all-targets --locked
       - name: Check frontend syntax
@@ -79,15 +93,25 @@ jobs:
   validate-linux-mrs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    env:
+      CARGO_INCREMENTAL: 0
+      CARGO_PROFILE_DEV_DEBUG: 0
+      CARGO_PROFILE_TEST_DEBUG: 0
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/cache@v5
+      - name: Resolve Rust inputs
+        id: rust
+        run: |
+          rustc --version
+          echo "version=$(rustc --version)" >> "$GITHUB_OUTPUT"
+      - name: Restore Cargo dependencies
+        id: cargo_cache
+        uses: ./.github/actions/cargo-dependency-cache
+        continue-on-error: true
         with:
-          path: |
-            ~/.cargo/registry/cache
-            ~/.cargo/registry/index
-            tools/mrs-rust/target
-          key: mrs-validate-linux-${{ hashFiles('tools/mrs-rust/Cargo.lock') }}
+          mode: restore
+          crate: mrs
+          key: mrs-builder-linux-v3-${{ runner.os }}-${{ runner.arch }}-${{ steps.rust.outputs.version }}-${{ hashFiles('tools/mrs-rust/Cargo.toml', 'tools/mrs-rust/Cargo.lock') }}
       - name: Test shared MRS and public publication
         run: cargo test --manifest-path tools/mrs-rust/Cargo.toml --locked
       - name: Verify archived public inputs and profiles

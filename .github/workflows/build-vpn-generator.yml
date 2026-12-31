@@ -9,6 +9,9 @@ on:
       - "tools/third-party-mrs-sources.json"
       - "rules/*/custom.txt"
       - ".github/workflows/build-vpn-generator.yml"
+      - ".github/actions/cargo-dependency-cache/**"
+      - ".github/scripts/cargo-dependency-cache.py"
+      - ".github/scripts/prune-action-caches.py"
 
   workflow_dispatch:
 
@@ -26,6 +29,7 @@ jobs:
       build-linux: ${{ steps.scope.outputs.build-linux }}
       executable-artifact: ${{ steps.uploaded_artifact.outputs.artifact-id }}
       audit-artifact: ${{ steps.uploaded_audit.outputs.artifact-id }}
+      cache-key: ${{ steps.cargo_cache.outputs.key }}
     if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.actor == github.repository_owner)
     runs-on: windows-latest
     env:
@@ -64,7 +68,9 @@ jobs:
                       path.startsWith('tools/toolkit-rust/licenses/') ||
                       path === 'tools/third-party-mrs-sources.json' ||
                       /^rules\/[^/]+\/custom\.txt$/.test(path) ||
-                      path === '.github/workflows/build-vpn-generator.yml'
+                      path === '.github/workflows/build-vpn-generator.yml' ||
+                      path.startsWith('.github/actions/cargo-dependency-cache/') ||
+                      path === '.github/scripts/cargo-dependency-cache.py'
                     );
                     build = files.some(file => affectsBuilder(file.filename) || affectsBuilder(file.previous_filename));
                   } else {
@@ -81,6 +87,8 @@ jobs:
         with:
           sparse-checkout: |
             tools/toolkit-rust
+            .github/actions/cargo-dependency-cache/
+            .github/scripts/cargo-dependency-cache.py
             tools/third-party-mrs-sources.json
             rules/security/custom.txt
             rules/privacy/custom.txt
@@ -96,17 +104,14 @@ jobs:
         run: |
           rustc --version
           "version=$(rustc --version)" >> $env:GITHUB_OUTPUT
-          cargo generate-lockfile
-      - uses: actions/cache@v5
+      - name: Restore Cargo dependencies
+        id: cargo_cache
+        uses: ./.github/actions/cargo-dependency-cache
+        continue-on-error: true
         with:
-          path: |
-            ~/.cargo/registry/cache
-            ~/.cargo/registry/index
-            tools/toolkit-rust/target/debug
-            tools/toolkit-rust/target/release
-            !tools/toolkit-rust/target/debug/incremental
-            !tools/toolkit-rust/target/release/incremental
-          key: toolkit-rust-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.rust.outputs.version }}-${{ hashFiles('tools/toolkit-rust/Cargo.lock') }}
+          mode: restore
+          crate: toolkit
+          key: toolkit-rust-v3-${{ runner.os }}-${{ runner.arch }}-${{ steps.rust.outputs.version }}-${{ hashFiles('tools/toolkit-rust/Cargo.toml', 'tools/toolkit-rust/Cargo.lock') }}
       - name: Build and test core
         run: cargo test --all-targets --locked
       - name: Check frontend syntax
@@ -225,7 +230,18 @@ jobs:
             }
             core.info(`Retained artifact ${current.name} (${keepId}); deleted ${old.length} older artifacts.`);
 
+      - name: Save verified Cargo dependencies
+        if: steps.cargo_cache.outputs.cache-hit != 'true' && steps.cargo_cache.outputs.key != ''
+        uses: ./.github/actions/cargo-dependency-cache
+        continue-on-error: true
+        with:
+          mode: save
+          crate: toolkit
+          key: ${{ steps.cargo_cache.outputs.key }}
+
   build-linux:
+    outputs:
+      cache-key: ${{ steps.cargo_cache.outputs.key }}
     needs: build-windows
     permissions:
       contents: write
@@ -234,25 +250,26 @@ jobs:
     env:
       GH_TOKEN: ${{ github.token }}
       CARGO_INCREMENTAL: 0
+      CARGO_PROFILE_DEV_DEBUG: 0
+      CARGO_PROFILE_TEST_DEBUG: 0
     steps:
       - uses: actions/checkout@v7
         with:
           persist-credentials: true
           fetch-depth: 1
       - name: Resolve Rust inputs
+        id: rust
         run: |
-          if [[ ! -f tools/mrs-rust/Cargo.lock ]]; then
-            cargo generate-lockfile --manifest-path tools/mrs-rust/Cargo.toml
-          fi
           rustc --version
-      - name: Cache Rust dependencies
-        uses: actions/cache@v5
+          echo "version=$(rustc --version)" >> "$GITHUB_OUTPUT"
+      - name: Restore Cargo dependencies
+        id: cargo_cache
+        uses: ./.github/actions/cargo-dependency-cache
+        continue-on-error: true
         with:
-          path: |
-            ~/.cargo/registry/cache
-            ~/.cargo/registry/index
-            tools/mrs-rust/target
-          key: mrs-builder-linux-v1-${{ hashFiles('tools/mrs-rust/Cargo.lock') }}
+          mode: restore
+          crate: mrs
+          key: mrs-builder-linux-v3-${{ runner.os }}-${{ runner.arch }}-${{ steps.rust.outputs.version }}-${{ hashFiles('tools/mrs-rust/Cargo.toml', 'tools/mrs-rust/Cargo.lock') }}
       - name: Test and build
         run: |
           cargo test --manifest-path tools/mrs-rust/Cargo.toml --locked
@@ -318,7 +335,7 @@ jobs:
           # from older code. Rule-data-only advances are safe to preserve.
           for attempt in 1 2 3; do
             git fetch --quiet --no-tags origin main
-            if ! git diff --quiet "$GITHUB_SHA" origin/main -- tools/mrs-rust tools/toolkit-rust/src/mrs tools/toolkit-rust/src/logging.rs tools/toolkit-rust/scripts/collect-licenses.ps1 tools/toolkit-rust/licenses tools/third-party-mrs-sources.json .github/workflows/build-vpn-generator.yml; then
+            if ! git diff --quiet "$GITHUB_SHA" origin/main -- tools/mrs-rust tools/toolkit-rust/src/mrs tools/toolkit-rust/src/logging.rs tools/toolkit-rust/scripts/collect-licenses.ps1 tools/toolkit-rust/licenses tools/third-party-mrs-sources.json .github/workflows/build-vpn-generator.yml .github/actions/cargo-dependency-cache .github/scripts/cargo-dependency-cache.py; then
               echo '::notice::Builder inputs advanced; newer Build Tools run owns publication.'
               exit 0
             fi
@@ -342,6 +359,15 @@ jobs:
           done
           echo '::error::Could not publish Linux executable without force-pushing.'
           exit 1
+
+      - name: Save verified Cargo dependencies
+        if: steps.cargo_cache.outputs.cache-hit != 'true' && steps.cargo_cache.outputs.key != ''
+        uses: ./.github/actions/cargo-dependency-cache
+        continue-on-error: true
+        with:
+          mode: save
+          crate: mrs
+          key: ${{ steps.cargo_cache.outputs.key }}
 
   release-toolkit:
     needs: [build-windows, build-linux]
@@ -466,3 +492,30 @@ jobs:
               gh release delete "$previous" --repo "$repo" --cleanup-tag --yes
             fi
           done <<< "$managed"
+
+
+  prune-cargo-caches:
+    needs: [build-windows, build-linux, release-toolkit]
+    if: ${{ !cancelled() && github.ref == 'refs/heads/main' && needs.build-windows.result == 'success' && (needs.build-linux.result == 'success' || needs.build-linux.result == 'skipped') && needs.release-toolkit.result == 'success' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: write
+    continue-on-error: true
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TOOLKIT_KEY: ${{ needs.build-windows.outputs.cache-key }}
+      MRS_KEY: ${{ needs.build-linux.outputs.cache-key }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          sparse-checkout: |
+            .github/scripts/prune-action-caches.py
+            .github/scripts/cargo-dependency-cache.py
+            .github/scripts/test_action_caches.py
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+      - name: Verify cache cleanup boundaries
+        run: python3 -B .github/scripts/test_action_caches.py
+      - name: Keep only verified current Cargo caches
+        run: python3 .github/scripts/prune-action-caches.py cargo --toolkit-key "$TOOLKIT_KEY" --mrs-key "$MRS_KEY"

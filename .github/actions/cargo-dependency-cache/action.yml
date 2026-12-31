@@ -1,0 +1,76 @@
+name: Cargo dependency cache
+description: Reuse pinned compiled dependencies without local executables, tests or incremental outputs.
+inputs:
+  mode:
+    description: restore or save
+    required: true
+  crate:
+    description: toolkit or mrs
+    required: true
+  key:
+    description: Exact dependency key including toolchain, manifest and lockfile identity
+    required: true
+outputs:
+  key:
+    description: Exact requested key
+    value: ${{ inputs.key }}
+  cache-hit:
+    description: Exact cache hit
+    value: ${{ steps.restore.outputs.cache-hit }}
+runs:
+  using: composite
+  steps:
+    - name: Resolve approved dependency paths
+      id: paths
+      shell: pwsh
+      env:
+        CRATE: ${{ inputs.crate }}
+      run: |
+        $target = switch -CaseSensitive ($env:CRATE) {
+          'toolkit' { 'tools/toolkit-rust/target' }
+          'mrs' { 'tools/mrs-rust/target' }
+          default { throw 'Unknown Cargo cache crate' }
+        }
+        "target=$target" >> $env:GITHUB_OUTPUT
+    - name: Initialize Cargo target directory
+      if: inputs.mode == 'restore'
+      shell: pwsh
+      working-directory: ${{ github.workspace }}
+      env:
+        CRATE: ${{ inputs.crate }}
+      run: python .github/scripts/cargo-dependency-cache.py $env:CRATE prepare
+    - id: restore
+      if: inputs.mode == 'restore'
+      uses: actions/cache/restore@v5
+      with:
+        key: ${{ inputs.key }}
+        path: |
+          ~/.cargo/registry/cache
+          ~/.cargo/registry/index
+          ${{ steps.paths.outputs.target }}/debug/.fingerprint
+          ${{ steps.paths.outputs.target }}/debug/build
+          ${{ steps.paths.outputs.target }}/debug/deps
+          ${{ steps.paths.outputs.target }}/release/.fingerprint
+          ${{ steps.paths.outputs.target }}/release/build
+          ${{ steps.paths.outputs.target }}/release/deps
+    - name: Remove workspace-owned outputs before saving
+      if: inputs.mode == 'save'
+      shell: pwsh
+      working-directory: ${{ github.workspace }}
+      env:
+        CRATE: ${{ inputs.crate }}
+      run: python .github/scripts/cargo-dependency-cache.py $env:CRATE clean
+    - name: Save dependencies only
+      if: inputs.mode == 'save'
+      uses: actions/cache/save@v5
+      with:
+        key: ${{ inputs.key }}
+        path: |
+          ~/.cargo/registry/cache
+          ~/.cargo/registry/index
+          ${{ steps.paths.outputs.target }}/debug/.fingerprint
+          ${{ steps.paths.outputs.target }}/debug/build
+          ${{ steps.paths.outputs.target }}/debug/deps
+          ${{ steps.paths.outputs.target }}/release/.fingerprint
+          ${{ steps.paths.outputs.target }}/release/build
+          ${{ steps.paths.outputs.target }}/release/deps
