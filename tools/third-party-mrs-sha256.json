@@ -1,7 +1,7 @@
 {
   "ads-antiad": "54ecb557e28891fc606d74fb74fe04c19ba8e40f4a9825ff0b455f18498b69c1",
   "ads-loyalsoldier": "b132456c6d5933447a73616c3e10ddcc512fc58153e7eeaca1bb675a61769021",
-  "ads-popup": "3761484ffcf4168139b91cfdd978574e8b732a80aa94b0974a7a01330b83c171",
+  "ads-popup": "89a7790e8fbf838ab7bb4da308ec78fac1d1869d3b406b4eaa740459ffbc8d10",
   "privacy-cname-adguard": "327011aaa009e42f87332297589c5cbdfbe9b30bd4beeca7722a921af4b67c6d",
   "privacy-native-amazon": "0703a169b4a7a54a1ca678235c632d6e6a34a8ac6b4bed9425fe9708e82f5b8a",
   "privacy-native-apple": "cb58800d0effe78a4ac52e4cb5490441f4a6f980be0970008625a2d83d614e6a",
@@ -15,12 +15,12 @@
   "privacy-native-winoffice": "ee49817a572ae9d04ad764f579c300774f0cc6ef000731520edc98da18d72919",
   "privacy-native-xiaomi": "0ae95a5b4bfb22eef19731dc871b786b38a728f38349be4777eb531335756c7a",
   "security-dyndns": "2c3f59c8053a6bb12430c2ad60786bce0054e46bf13fbb2fe62eccadcdd811d9",
-  "security-fake": "4ea57ed4bc1e0d55eab6809afcf4659cf6b7bdec17c98a79942724ec5e83b844",
-  "security-hoster": "9f4e392776390e04a8f2d82133d14d527937c60c86d0de23956d159d76a8206c",
+  "security-fake": "611285d25a7482f50155cc583050bdab965576830f531f90de684b358e0e22a6",
+  "security-hoster": "62ad7222bf5c17ab5252a282982a2418b77ecfa6c3126a96e3ad9baeac6e2417",
   "security-ip-feodo": "7c72fe807208617db78267d93ec45b2ef020c7cbcd2127b271d57a659f300bd8",
-  "security-ip-hagezi": "e3a9cd2aafa13a0df985e6a7fc81b9beb41fd1bf81cca04269ce7c0ace9bb908",
+  "security-ip-hagezi": "cc7e5cf40e436118cb5b90f98302329b88fa8ce6fc9b7a9757211ca927ac202f",
   "security-ip-phishing": "e04cf6bf2f80cdf24c4e4fac2d08d4201e5a7ab52c4b7496364f0bc988f82e93",
-  "security-metamask": "8bc59633c0dfc742fca13f9622dea474e5eab2defe7a9841b02b914f9b9c272a",
-  "security-phishing": "b612a0845b64ba4d49eed3666bb110cdc21c2f49e52f8a97d2a90f91b7fdee84",
-  "security-threat": "83f945f8ad3b80d293a2b21b72520047632d7c8d4e9aa821f516253ffcf6d311"
+  "security-metamask": "bde70f378cf266da8a9d17232cfe93117e63058634e0497fc0eecc3c43c0724d",
+  "security-phishing": "e1605f8f0b389b563ce2cfc33de491ec3f1de27e8fb70caf82c345b7d049dee9",
+  "security-threat": "f8192d56fa68c6e74d522efe4c5cdae0303fa08364b388477958355520156389"
 }
