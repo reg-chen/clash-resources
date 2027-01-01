@@ -67,7 +67,7 @@ payload:
   # 台中商業銀行
   - DOMAIN-SUFFIX,tcbbank.com.tw
 
-  # 京城商業銀行
+  # 原京城商銀（2027-01-01 併入永豐，過渡期保留）
   - DOMAIN-SUFFIX,ktb.com.tw
 
   # 瑞興商業銀行
@@ -76,7 +76,7 @@ payload:
   # 華泰商業銀行
   - DOMAIN-SUFFIX,hwataibank.com.tw
 
-  # 臺灣新光商業銀行（整併過渡期間保留既有網域）
+  # 原新光商銀（2027-01-01 併入台新，過渡期保留）
   - DOMAIN-SUFFIX,skbank.com.tw
 
   # 陽信商業銀行
@@ -227,6 +227,10 @@ payload:
 
   # icash Pay
   - DOMAIN-SUFFIX,icashpay.com.tw
+  - DOMAIN-SUFFIX,icash.com.tw
+
+  # Pi 拍錢包
+  - DOMAIN-SUFFIX,piapp.com.tw
 
   # 橘子支付
   - DOMAIN-SUFFIX,gamapay.com.tw
