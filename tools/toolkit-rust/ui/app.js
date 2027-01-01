@@ -313,16 +313,17 @@ $("warp-run").onclick=()=>work(async()=>{
 });
 $("controller-open").onclick=()=>work(async()=>{
   const p=await invoke("controller_settings");
-  $("controller-mrs").checked=p.mrs;$("controller-warp").checked=p.warp;$("controller-url").value=p.url;
+  $("controller-mrs").checked=p.mrs;$("controller-warp").checked=p.warp;$("controller-url").value=p.url;$("controller-url").dataset.original=p.url;
   $("controller-secret-status").textContent=p.secret_configured?"已設定":"未設定";
   $("controller-secret-action").value="keep";
-  $("controller-warning").textContent="兩種通知共用連線設定，獨立儲存。";
+  $("controller-warning").textContent="MRS、WARP 通知與 DoH 共用 Controller URL；通知開關獨立。";
   $("controller-dialog").showModal();
 });
 $("controller-close").onclick=()=>$("controller-dialog").close();
 $("controller-form").onsubmit=e=>{e.preventDefault();work(async()=>{
   if(!await invoke("save_controller",{form:{mrs:$("controller-mrs").checked,warp:$("controller-warp").checked,url:$("controller-url").value,action:$("controller-secret-action").value}}))return;
   $("controller-dialog").close();log("controller","設定已儲存");
+  if($("controller-url").value.trim()!==$("controller-url").dataset.original)await updateDohPreview();
 })};
 const OUTPUT_PATH_FIELDS=["pia","surfshark","warp","mrs","doh"];
 const DEFAULT_OUTPUT_ROOT="P:\\Clash";

@@ -6,7 +6,7 @@ use std::{fs, io::Read, net::{IpAddr, SocketAddr, ToSocketAddrs}, path::PathBuf,
 use url::{Host, Url};
 use crate::{credentials, logging::Sink};
 
-pub const DEFAULT_URL: &str = "https://127.0.0.1:9443";
+pub const DEFAULT_URL: &str = "https://127.0.0.1:19443";
 const URL_ERROR: &str = "Controller URL 必須是有效的 HTTPS 位址";
 const MAX_RESPONSE: u64 = 2 * 1024 * 1024;
 
@@ -36,6 +36,16 @@ pub fn normalize_url(value: &str) -> Result<String> {
     Ok(format!("https://{host}:{port}"))
 }
 
+fn configured_endpoint(profile: &Map<String, Value>) -> Result<Url> {
+    let value = profile.get("controller_url").map(|v| v.as_str().context(URL_ERROR)).transpose()?.unwrap_or(DEFAULT_URL);
+    Ok(Url::parse(&normalize_url(value)?)?)
+}
+
+// DoH shares the exact same HTTPS listener as Controller requests.
+pub fn configured_port(profile: &Map<String, Value>) -> Result<u16> {
+    configured_endpoint(profile)?.port_or_known_default().context(URL_ERROR)
+}
+
 fn validate_addresses(addresses: &[SocketAddr]) -> Result<()> {
     ensure!(!addresses.is_empty() && addresses.iter().all(|a| a.ip().is_loopback()), "主機名稱解析結果不是純 loopback");
     Ok(())
@@ -54,8 +64,7 @@ struct Transport {
 
 impl Transport {
     fn new(profile: &Map<String, Value>) -> Result<Self> {
-        let value = profile.get("controller_url").map(|v| v.as_str().context(URL_ERROR)).transpose()?.unwrap_or(DEFAULT_URL);
-        let endpoint = Url::parse(&normalize_url(value)?)?;
+        let endpoint = configured_endpoint(profile)?;
         let host = endpoint.host().context(URL_ERROR)?;
         let port = endpoint.port_or_known_default().context(URL_ERROR)?;
         let addresses = match host {
@@ -189,7 +198,7 @@ mod tests {
     #[test]
     fn url_and_loopback_validation() -> Result<()> {
         for (input, expected) in [
-            ("https://127.0.0.1:9443/", DEFAULT_URL),
+            ("https://127.0.0.1:19443/", DEFAULT_URL),
             ("https://[::1]:9443", "https://[::1]:9443"),
             ("https://DoH.Example:9443", "https://doh.example:9443"),
             ("https://controller.example", "https://controller.example:443"),

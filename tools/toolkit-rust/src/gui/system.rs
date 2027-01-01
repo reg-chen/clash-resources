@@ -3,16 +3,21 @@ use super::{blocking,Reply};
 use anyhow::{ensure,Context};
 use serde_json::{json,Value};
 use std::path::PathBuf;
-use vpn_network_toolkit_core::{doh,presentation::uwp::PreviewView,settings,windows::{safe_paths,uwp}};
+use vpn_network_toolkit_core::{controller,doh,presentation::uwp::PreviewView,settings,windows::{safe_paths,uwp}};
+
+fn doh_port()->anyhow::Result<u16>{
+    controller::configured_port(&settings::load_profile(&settings::profile_path()?)?)
+}
 #[tauri::command]
 pub(super) async fn doh_preview(host:String)->Reply<Value>{
-    blocking(move||Ok(json!({"url":doh::doh_url(&host,9443)?,"hosts":doh::party_hosts_override(&host)?}))).await
+    blocking(move||Ok(json!({"url":doh::doh_url(&host,doh_port()?)?,"hosts":doh::party_hosts_override(&host)?}))).await
 }
 #[tauri::command]
 pub(super) async fn doh_generate(root:PathBuf,host:String,add_safe_path:bool)->Reply<Value>{
     blocking(move||{
         ensure!(root.is_absolute(),"請指定絕對憑證輸出目錄");
         let host=doh::normalize_host(&host)?;
+        let port=doh_port()?;
         let files=doh::generate_certificates(&root,&host)?;
         let mut config=settings::load_settings()?;
         config.insert("doh".into(),json!({"cert_root":root,"host":host}));
@@ -25,7 +30,7 @@ pub(super) async fn doh_generate(root:PathBuf,host:String,add_safe_path:bool)->R
                 Err(e)=>format!("SAFE_PATHS 未更新：{e}")
             }
         }else{String::new()};
-        Ok(json!({"files":files,"yaml":doh::mihomo_yaml(&files)?,"url":doh::doh_url(&host,9443)?,"hosts":doh::party_hosts_override(&host)?,"warning":warning}))
+        Ok(json!({"files":files,"yaml":doh::mihomo_yaml(&files,port)?,"url":doh::doh_url(&host,port)?,"hosts":doh::party_hosts_override(&host)?,"warning":warning}))
     }).await
 }
 #[tauri::command]

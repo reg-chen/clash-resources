@@ -9,7 +9,7 @@ ntp:
   port: 123
   interval: 30
 
-external-controller-tls: 127.0.0.1:9443
+external-controller-tls: 127.0.0.1:19443
 external-doh-server: /dns-query
 tls:
   certificate: "P:\\Clash\\certs\\mihomo-localhost.crt"

@@ -33,6 +33,7 @@
 <div class="form-grid">
 <label for="doh-dir">憑證目錄</label><div class="path-row"><input id="doh-dir"><button data-pick="doh-dir" data-kind="directory">瀏覽</button></div>
 <label for="doh-host">DoH 主機</label><input id="doh-host" value="127.0.0.1">
+<span></span><small class="muted">埠號沿用 Controller URL，於上方 Controller 通知設定修改。</small>
 <span></span><label><input id="doh-safe" type="checkbox"> 加入 certs 至系統 SAFE_PATHS（需管理員權限）</label>
 </div>
 <div class="actions"><button class="primary" id="doh-generate">產生／更新</button><button id="doh-trust" disabled>信任 CA</button></div>

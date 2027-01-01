@@ -6,6 +6,8 @@
 
 公開 Action 仍使用固定 repo catalog，不讀取本機 JSON。
 
+Controller URL 同時決定 MRS／WARP 通知及本機 DoH 的 HTTPS 埠；DoH 頁面產生的 Mihomo YAML 與 URL 使用相同埠號。新設定預設為 `https://127.0.0.1:19443`，既有自訂 URL 不會被覆蓋。變更埠後須同步 Mihomo 設定並重啟核心；憑證無須因埠號變更而重建。
+
 啟動時若 PIA、Surfshark、WARP、MRS 或 DNS / TLS 任一目錄尚未設定，會顯示初次設定。統一設定或個別設定皆可，未設定欄位預填 `P:\Clash`；已有設定則保留原值。關閉（含 Esc）與儲存皆須通過所有路徑驗證才寫入設定；磁碟不存在、路徑無效或寫入失敗時保留設定視窗，不建立輸出檔案。下次啟動只依據實際路徑是否已設定判斷是否詢問。CLI 未提供 `--out-dir` 則讀取該功能已儲存路徑，只有該功能未設定時才失敗，不開啟 GUI。
 
 CLI 可使用 `--set-dir "P:\Clash"` 永久設定全部五個目錄，或使用 `--set-pia-dir`、`--set-surfshark-dir`、`--set-warp-dir`、`--set-mrs-dir`、`--set-doh-dir` 個別設定（可一次指定多項）。僅驗證並寫入明確指定的欄位；全部指定欄位皆有效才寫入，不影響其他目錄及既有排程，不觸發輸出建置。`--out-dir` 仍只覆寫當次執行，並可在未儲存該功能目錄時使用。CLI 設定結果記錄至 Toolkit logs 的 `settings.log`。
