@@ -14,6 +14,8 @@ use vpn_network_toolkit_core::presentation::credential_flows::{self,CredentialDi
 pub(super) struct ProviderForm{
     provider:String,openvpn:bool,wireguard:bool,udp_zip:PathBuf,tcp_zip:PathBuf,out_dir:PathBuf,
     single_file:bool,exclude_streaming:bool,safe_paths:bool,
+    #[serde(default)]
+    warp_port:warp::WarpPort,
 }
 struct EventLog(AppHandle);
 impl Sink for EventLog{
@@ -30,6 +32,7 @@ fn persist(form:&ProviderForm)->Result<()>{
         "openvpn":form.openvpn,"wireguard":form.wireguard,"single_file":form.single_file,
         "exclude_streaming":form.exclude_streaming
     }))?);
+    if form.provider=="warp"{entry.insert("warp_port".into(),json!(form.warp_port));}
     // Never persist plaintext credentials or consent to modify HKLM.
     entry.remove("safe_paths");
     settings::save_settings(&config)
@@ -95,7 +98,7 @@ pub(super) async fn generate_provider(window:WebviewWindow,app:AppHandle,mut for
             "warp"=>{
                 let mut capture=Capture::open(LogKind::Warp,None,true,|s|{let _=app.emit("toolkit-log",json!({"scope":"warp","message":s}));})?;
                 capture.emit("===== WARP manual run =====")?;
-                if let warp::WarpOutcome::Pending(_,names)=warp::generate_warp(&form.out_dir,Duration::from_secs(15),&mut capture)?{pending=names;}
+                if let warp::WarpOutcome::Pending(_,names)=warp::generate_warp(&form.out_dir,Duration::from_secs(15),form.warp_port,&mut capture)?{pending=names;}
             }
             _=>unreachable!()
         }

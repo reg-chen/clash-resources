@@ -4,7 +4,7 @@ use chrono::Local;
 use fs2::FileExt;
 use std::{fs::{self,File,OpenOptions},path::{Path, PathBuf}, time::Duration};
 use crate::{controller::{self, Kind}, logging::{Capture, LogKind, Sink}, settings};
-use super::{generator,network};
+use super::{generator,network,WarpPort};
 
 pub enum WarpOutcome {
     Complete(PathBuf),
@@ -32,19 +32,19 @@ fn notify(target:PathBuf,sink:&mut impl Sink)->Result<WarpOutcome>{
         Ok(WarpOutcome::Pending(target, pending))
     }
 }
-fn regenerate(out_dir:&Path,timeout:Duration,sink:&mut impl Sink)->Result<WarpOutcome>{
-    let target=generator::generate(out_dir,timeout,sink)?;
+fn regenerate(out_dir:&Path,timeout:Duration,port:WarpPort,sink:&mut impl Sink)->Result<WarpOutcome>{
+    let target=generator::generate(out_dir,timeout,port,sink)?;
     sink.emit(&format!("[OK] {}",target.display()))?;
     notify(target,sink)
 }
-pub fn generate_warp(out_dir:&Path,timeout:Duration,sink:&mut impl Sink)->Result<WarpOutcome>{
+pub fn generate_warp(out_dir:&Path,timeout:Duration,port:WarpPort,sink:&mut impl Sink)->Result<WarpOutcome>{
     let _lock=lock()?;
     let path=network::state_path()?;
     let output_id=network::output_id(out_dir)?;
     // Ordinary generation only observes the WAN if this output is tracked.
     let tracked=network::load(&path).ok().flatten().is_some_and(|p|p.output_id==output_id);
     let snapshot=if tracked{network::snapshot(timeout).ok()}else{None};
-    let outcome=regenerate(out_dir,timeout,sink)?;
+    let outcome=regenerate(out_dir,timeout,port,sink)?;
     if let Some(fingerprint)=snapshot{
         network::save(&path,&network::State{output_id,fingerprint,pending_controller:matches!(&outcome,WarpOutcome::Pending(..))})?;
     }else if tracked{
@@ -54,7 +54,7 @@ pub fn generate_warp(out_dir:&Path,timeout:Duration,sink:&mut impl Sink)->Result
     }
     Ok(outcome)
 }
-fn check_network(out_dir:&Path,timeout:Duration,sink:&mut impl Sink)->Result<Option<WarpOutcome>>{
+fn check_network(out_dir:&Path,timeout:Duration,port:WarpPort,sink:&mut impl Sink)->Result<Option<WarpOutcome>>{
     let _lock=lock()?;
     let path=network::state_path()?;
     let output_id=network::output_id(out_dir)?;
@@ -67,12 +67,12 @@ fn check_network(out_dir:&Path,timeout:Duration,sink:&mut impl Sink)->Result<Opt
     sink.emit(&format!("===== WARP network check {} =====",Local::now().format("%Y-%m-%dT%H:%M:%S%:z")))?;
     let outcome=if refresh{
         sink.emit("[INFO] WARP 網路環境變更、缺少基準或輸出檔，重新生成")?;
-        regenerate(out_dir,timeout,sink)?
+        regenerate(out_dir,timeout,port,sink)?
     }else{notify(target,sink)?};
     network::save(&path,&network::State{output_id,fingerprint,pending_controller:matches!(&outcome,WarpOutcome::Pending(..))})?;
     Ok(Some(outcome))
 }
-fn run_cli(out_dir:Option<&Path>,timeout:Duration,log_file:Option<&Path>,conditional:bool)->i32{
+fn run_cli(out_dir:Option<&Path>,timeout:Duration,log_file:Option<&Path>,conditional:bool,override_port:Option<WarpPort>)->i32{
     let mut log=match Capture::open(LogKind::Warp,log_file,true,|_|{}){
         Ok(log)=>log,Err(_)=>return 2,
     };
@@ -91,7 +91,11 @@ fn run_cli(out_dir:Option<&Path>,timeout:Duration,log_file:Option<&Path>,conditi
             return 2;
         }
     };
-    let result=if conditional{check_network(&root,timeout,&mut log)}else{generate_warp(&root,timeout,&mut log).map(Some)};
+    let port=match override_port.map(Ok).unwrap_or_else(settings::configured_warp_port){
+        Ok(port)=>port,
+        Err(error)=>{let _=log.emit(&format!("[ERROR] WARP port: {error}"));return 2;}
+    };
+    let result=if conditional{check_network(&root,timeout,port,&mut log)}else{generate_warp(&root,timeout,port,&mut log).map(Some)};
     match result{
         Ok(None|Some(WarpOutcome::Complete(_)))=>0,
         Ok(Some(WarpOutcome::Pending(..)))=>3,
@@ -101,8 +105,8 @@ fn run_cli(out_dir:Option<&Path>,timeout:Duration,log_file:Option<&Path>,conditi
         }
     }
 }
-pub fn run_warp_cli(out_dir:Option<&Path>,timeout:Duration,log_file:Option<&Path>)->i32{run_cli(out_dir,timeout,log_file,false)}
-pub fn run_warp_network_cli(out_dir:Option<&Path>,timeout:Duration,log_file:Option<&Path>)->i32{run_cli(out_dir,timeout,log_file,true)}
+pub fn run_warp_cli(out_dir:Option<&Path>,timeout:Duration,log_file:Option<&Path>,port:Option<WarpPort>)->i32{run_cli(out_dir,timeout,log_file,false,port)}
+pub fn run_warp_network_cli(out_dir:Option<&Path>,timeout:Duration,log_file:Option<&Path>)->i32{run_cli(out_dir,timeout,log_file,true,None)}
 
 // Remove the local baseline when the opt-in task is removed.
 pub(crate) fn clear_network_state()->Result<()>{

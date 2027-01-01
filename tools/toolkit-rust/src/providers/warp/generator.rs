@@ -6,6 +6,7 @@ use std::{fs, io::Write, net::Ipv4Addr, path::{Path, PathBuf}, time::Duration};
 
 use crate::logging::Sink;
 use super::super::wireguard::generate_keypair;
+use super::WarpPort;
 
 pub const API_URL: &str = "https://api.cloudflareclient.com/v0a737/reg";
 
@@ -73,9 +74,10 @@ fn quote(value: &str) -> String {
     serde_json::to_string(value).expect("String serialization cannot fail")
 }
 
-pub fn build_provider_yaml(private_key: &str, registration: &Registration) -> Result<String> {
+pub fn build_provider_yaml(private_key: &str, registration: &Registration, port: WarpPort) -> Result<String> {
     let peer = registration.config.peers.first().context("Missing WARP peer")?;
-    let (server, port) = split_endpoint(&peer.endpoint.host)?;
+    let (server, _) = split_endpoint(&peer.endpoint.host)?;
+    let port = port.number();
     ensure!(!peer.public_key.is_empty(), "Missing WARP peer key");
     let ipv4 = registration.config.interface.addresses.v4.split('/').next().unwrap_or("").trim();
     let _: Ipv4Addr = ipv4.parse().context("Invalid WARP IPv4 address")?;
@@ -102,13 +104,14 @@ pub fn build_provider_yaml(private_key: &str, registration: &Registration) -> Re
     Ok(lines.join("\n"))
 }
 
-pub fn generate(out_dir: &Path, timeout: Duration, sink: &mut impl Sink) -> Result<PathBuf> {
-    generate_with(out_dir, timeout, sink, register)
+pub fn generate(out_dir: &Path, timeout: Duration, port: WarpPort, sink: &mut impl Sink) -> Result<PathBuf> {
+    generate_with(out_dir, timeout, port, sink, register)
 }
 
 fn generate_with(
     out_dir: &Path,
     timeout: Duration,
+    port: WarpPort,
     sink: &mut impl Sink,
     registrar: impl FnOnce(&str, Duration) -> Result<Registration>,
 ) -> Result<PathBuf> {
@@ -119,7 +122,8 @@ fn generate_with(
     let (private, public) = generate_keypair();
     sink.emit("[INFO] 向 Cloudflare WARP API 註冊 public key...")?;
     let registration = registrar(&public, timeout)?;
-    let payload = build_provider_yaml(&private, &registration)?;
+    let payload = build_provider_yaml(&private, &registration, port)?;
+    sink.emit(&format!("[INFO] WARP WireGuard UDP port: {}",port.number()))?;
     // Unique same-directory temporary file: atomic replacement and RAII cleanup.
     let mut temporary = tempfile::NamedTempFile::new_in(&providers)?;
     temporary.write_all(payload.as_bytes())?;
@@ -162,7 +166,21 @@ mod tests {
             "    allowed-ips:\n      - 0.0.0.0/0\n    persistent-keepalive: 25\n",
             "    udp: true\n    mtu: 1280\n"
         );
-        assert_eq!(build_provider_yaml("test", &sample())?, expected);
+        assert_eq!(build_provider_yaml("test", &sample(), WarpPort::default())?, expected);
+        Ok(())
+    }
+    #[test]
+    fn approved_port_changes_only_the_endpoint_port() -> Result<()> {
+        let original=build_provider_yaml("test",&sample(),WarpPort::default())?;
+        for number in super::super::PORTS {
+            let port=WarpPort::try_from(number).map_err(anyhow::Error::msg)?;
+            let yaml=build_provider_yaml("test",&sample(),port)?;
+            assert_eq!(yaml,original.replace("    port: 2408
+",&format!("    port: {number}
+")));
+            assert_eq!(yaml.matches("type: wireguard").count(),1);
+        }
+        assert!(WarpPort::try_from(53).is_err());
         Ok(())
     }
     #[test]
@@ -178,12 +196,12 @@ mod tests {
         let target = dir.path().join("providers/warp.yaml");
         fs::create_dir_all(target.parent().unwrap())?;
         fs::write(&target, "previous")?;
-        let result = generate_with(dir.path(), Duration::from_secs(15), &mut Silent, |_, _| {
+        let result = generate_with(dir.path(), Duration::from_secs(15), WarpPort::default(), &mut Silent, |_, _| {
             anyhow::bail!("mock API failure")
         });
         assert!(result.is_err());
         assert_eq!(fs::read_to_string(&target)?, "previous");
-        assert_eq!(generate_with(dir.path(), Duration::from_secs(15), &mut Silent, |_, _| Ok(sample()))?, target);
+        assert_eq!(generate_with(dir.path(), Duration::from_secs(15), WarpPort::default(), &mut Silent, |_, _| Ok(sample()))?, target);
         assert!(fs::read_to_string(target)?.contains("    mtu: 1280"));
         Ok(())
     }

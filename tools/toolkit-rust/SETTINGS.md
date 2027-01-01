@@ -6,6 +6,8 @@
 
 公開 Action 仍使用固定 repo catalog，不讀取本機 JSON。
 
+WARP 設定可選 Cloudflare 官方 WireGuard UDP 2408（預設）、500、1701、4500，儲存於 providers.warp.warp_port 並隨設定備份匯出；手動產生、CLI、固定與網路變更排程使用儲存值。CLI 可用 `--set-warp-port 4500` 永久儲存，不註冊或產生金鑰；手動 CLI 可加 `--warp --warp-port 4500` 僅覆寫當次執行，不改設定。每次只輸出單一 warp-01 節點，不啟用多條隧道；儲存設定不會立即重生金鑰，執行仍沿用既有註冊流程。
+
 Controller URL 同時決定 MRS／WARP 通知及本機 DoH 的 HTTPS 埠；DoH 頁面產生的 Mihomo YAML 與 URL 使用相同埠號。新設定預設為 `https://127.0.0.1:19443`，既有自訂 URL 不會被覆蓋。變更埠後須同步 Mihomo 設定並重啟核心；憑證無須因埠號變更而重建。
 
 啟動時若 PIA、Surfshark、WARP、MRS 或 DNS / TLS 任一目錄尚未設定，會顯示初次設定。統一設定或個別設定皆可，未設定欄位預填 `P:\Clash`；已有設定則保留原值。關閉（含 Esc）與儲存皆須通過所有路徑驗證才寫入設定；磁碟不存在、路徑無效或寫入失敗時保留設定視窗，不建立輸出檔案。下次啟動只依據實際路徑是否已設定判斷是否詢問。CLI 未提供 `--out-dir` 則讀取該功能已儲存路徑，只有該功能未設定時才失敗，不開啟 GUI。

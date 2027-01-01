@@ -65,3 +65,22 @@ fn warp_without_configured_output_fails_before_network(){
     }
     assert!(!dir.path().join("reg-chen/VPN-Network-Toolkit/settings.json").exists());
 }
+
+
+// Saving the preferred port needs neither an output directory nor network access.
+#[test]
+fn warp_port_preference_changes_only_approved_setting(){
+    let exe=env!("CARGO_BIN_EXE_VPN-Network-Toolkit");
+    let dir=tempfile::tempdir().unwrap();
+    let profile=dir.path().join("reg-chen/VPN-Network-Toolkit");
+    std::fs::create_dir_all(&profile).unwrap();
+    let path=profile.join("settings.json");
+    let before=serde_json::json!({"theme":"dark","providers":{"warp":{"out_dir":"P:\\Clash"},"pia":{"out_dir":"other"}}});
+    std::fs::write(&path,serde_json::to_vec(&before).unwrap()).unwrap();
+    let status=Command::new(exe).args(["--set-warp-port","4500"]).env("APPDATA",dir.path()).env("LOCALAPPDATA",dir.path()).status().unwrap();
+    assert!(status.success());
+    let mut expected=before;expected["providers"]["warp"]["warp_port"]=serde_json::json!(4500);
+    let actual:serde_json::Value=serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    assert_eq!(actual,expected);
+    assert!(!profile.join("providers/warp.yaml").exists());
+}

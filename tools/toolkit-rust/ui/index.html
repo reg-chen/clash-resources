@@ -10,6 +10,7 @@
 <div class="form-grid">
 <label for="provider">供應商</label><select id="provider"><option value="pia">PIA</option><option value="surfshark">Surfshark</option><option value="warp">Cloudflare WARP</option></select>
 <label>輸出協定</label><div class="actions"><label><input id="provider-ov" type="checkbox"> OpenVPN</label><label><input id="provider-wg" type="checkbox"> WireGuard</label></div>
+<label for="warp-port" id="warp-port-label" hidden>WireGuard UDP 連接埠</label><select id="warp-port" hidden></select>
 <label for="provider-udp" id="provider-udp-label">OpenVPN UDP ZIP</label><div class="path-row" id="provider-udp-row"><input id="provider-udp"><button data-pick="provider-udp" data-kind="zip">瀏覽</button></div>
 <label for="provider-tcp" id="provider-tcp-label">OpenVPN TCP ZIP</label><div class="path-row" id="provider-tcp-row"><input id="provider-tcp"><button data-pick="provider-tcp" data-kind="zip">瀏覽</button></div>
 <label id="provider-auth-label">帳號／密碼</label><div class="actions" id="provider-auth"><span id="provider-credential-status" class="muted" role="status">未設定</span><button id="provider-credential-edit" type="button">設定帳密</button><button id="provider-credential-clear" type="button">清除</button><label class="nowrap"><input id="provider-remember" type="checkbox"> 記住新輸入帳密</label></div>

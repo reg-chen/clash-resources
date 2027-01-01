@@ -30,14 +30,15 @@ pub fn initial_state()->Result<Value>{
     let catalog=mrs::source::default_definitions()?;
     let providers:Map<String,Value>=["pia","surfshark","warp"].into_iter().map(|name|{
         let old=config.get("providers").and_then(|p|p.get(name));
-        let fields:Map<String,Value>=["udp_zip","tcp_zip","out_dir","openvpn","wireguard","single_file","exclude_streaming","remember_credentials"].into_iter().filter_map(|key|old.and_then(|v|v.get(key)).map(|v|(key.to_owned(),v.clone()))).collect();
-        (name.to_owned(),Value::Object(fields))
-    }).collect();
+        let mut fields:Map<String,Value>=["udp_zip","tcp_zip","out_dir","openvpn","wireguard","single_file","exclude_streaming","remember_credentials"].into_iter().filter_map(|key|old.and_then(|v|v.get(key)).map(|v|(key.to_owned(),v.clone()))).collect();
+        if name=="warp"{fields.insert("warp_port".into(),json!(settings::warp_port(&config)?));}
+        Ok((name.to_owned(),Value::Object(fields)))
+    }).collect::<Result<_>>()?;
     // Only source credential status is projected; DPAPI ciphertext and plaintext remain in Rust.
     Ok(json!({
         "mrs":{"directory":profile.get("directory"),"mihomo":profile.get("mihomo"),"sources":super::credential_flows::source_views(mrs::source::profile_definitions(profile.get("sources").unwrap_or(&Value::Null))?),"hours":profile.get("hours")},
         "catalog":catalog,"output_setup":output::output_setup(&profile,&config),
-        "provider":config.get("provider"),"providers":providers,
+        "provider":config.get("provider"),"providers":providers,"warp_ports":crate::providers::warp::PORTS,
         "theme":settings::theme(&config),
         "warp_schedule":config.get("warp_schedule"),"warp_network_schedule":config.get("warp_network_schedule"),
         "doh":{"cert_root":output::path_value(config.get("doh").and_then(|d|d.get("cert_root"))),"host":config.get("doh").and_then(|d|d.get("host")).and_then(Value::as_str).unwrap_or("127.0.0.1")}

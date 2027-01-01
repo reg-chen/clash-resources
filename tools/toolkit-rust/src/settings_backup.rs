@@ -92,7 +92,11 @@ fn portable_settings(config:&Map<String,Value>)->Result<Map<String,Value>>{
         for name in NAMES {
             if let Some(entry)=all.get(name) {
                 let entry=entry.as_object().context("Invalid provider settings")?;
-                providers.insert(name.into(),Value::Object(copy_fields(entry,&["udp_zip","tcp_zip","out_dir"],&["openvpn","wireguard","single_file","exclude_streaming"])?));
+                let mut fields=copy_fields(entry,&["udp_zip","tcp_zip","out_dir"],&["openvpn","wireguard","single_file","exclude_streaming"])?;
+                if name=="warp"&&entry.contains_key("warp_port"){
+                    fields.insert("warp_port".into(),json!(settings::warp_port(config)?));
+                }
+                providers.insert(name.into(),Value::Object(fields));
             }
         }
     }
@@ -165,6 +169,12 @@ pub fn import_settings(path:&Path,password:&str)->Result<bool>{
     p.insert("sources".into(),json!(crate::source_auth::restore(source_rows,old_profile.get("sources"),payload.get("source_credentials"))?));
     let old_config=settings::load_settings()?;
     if !config.contains_key("theme"){config.insert("theme".into(),json!(settings::theme(&old_config)));}
+    // Older backups do not specify a WARP port; preserve a local selection.
+    if config.get("providers").and_then(|p|p.get("warp")).and_then(|p|p.get("warp_port")).is_none(){
+        if old_config.get("providers").and_then(|p|p.get("warp")).and_then(|p|p.get("warp_port")).is_some(){
+            settings::provider_entry(&mut config,"warp")?.insert("warp_port".into(),json!(settings::warp_port(&old_config)?));
+        }
+    }
     let imported_uwp=merge_uwp_snapshot(&mut config,&old_config,payload.get("uwp_backup"))?;
     // Never import machine-specific takeover consent. Preserve only existing consent for the same directory.
     if p.get("directory")==old_profile.get("directory") {
@@ -253,6 +263,16 @@ mod tests {
         let mut invalid=complete;invalid["UnresolvedCount"]=json!(0);
         assert!(merge_uwp_snapshot(&mut target,&old,Some(&invalid)).is_err());
         assert_eq!(target,before);
+        Ok(())
+    }
+    #[test]
+    fn portable_warp_port_keeps_only_approved_values()->Result<()>{
+        let config=serde_json::from_value(json!({"providers":{"warp":{"warp_port":4500},"pia":{"warp_port":53}}}))?;
+        let out=portable_settings(&config)?;
+        assert_eq!(out["providers"]["warp"]["warp_port"],4500);
+        assert!(out["providers"]["pia"].get("warp_port").is_none());
+        let invalid=serde_json::from_value(json!({"providers":{"warp":{"warp_port":53}}}))?;
+        assert!(portable_settings(&invalid).is_err());
         Ok(())
     }
     #[test]

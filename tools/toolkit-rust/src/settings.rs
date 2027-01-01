@@ -57,6 +57,19 @@ pub(crate) fn required_output_directory<'a>(value:Option<&'a Value>,name:&str)->
     value.and_then(Value::as_str).map(str::trim).filter(|s|!s.is_empty())
         .with_context(||format!("尚未設定 {name} 輸出目錄。請使用 GUI、--set-dir 或 --set-{}-dir 儲存初次設定，或使用 --out-dir 指定本次輸出目錄。",name.to_ascii_lowercase()))
 }
+pub fn warp_port(config:&Map<String,Value>)->Result<crate::providers::warp::WarpPort>{
+    let value=config.get("providers").and_then(|p|p.get("warp")).and_then(|p|p.get("warp_port"));
+    match value{
+        Some(port)=>serde_json::from_value(port.clone()).context("Invalid WARP UDP port"),
+        None=>Ok(Default::default())
+    }
+}
+pub fn configured_warp_port()->Result<crate::providers::warp::WarpPort>{warp_port(&load_settings()?)}
+pub fn save_warp_port(port:crate::providers::warp::WarpPort)->Result<()>{
+    let mut config=load_settings()?;
+    provider_entry(&mut config,"warp")?.insert("warp_port".into(),serde_json::json!(port));
+    save_settings(&config)
+}
 pub fn configured_warp_output()->Result<PathBuf>{
     let config=load_settings()?;
     let value=config.get("providers").and_then(|p|p.get("warp")).and_then(|p|p.get("out_dir"));
@@ -91,6 +104,19 @@ pub fn save_controller_settings(path: &Path, mrs: bool, warp: bool, url: &str, s
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn warp_port_is_validated_and_defaulted()->Result<()>{
+        assert_eq!(warp_port(&Map::new())?.number(),2408);
+        for port in crate::providers::warp::PORTS {
+            let config=serde_json::from_value(serde_json::json!({"providers":{"warp":{"warp_port":port}}}))?;
+            assert_eq!(warp_port(&config)?.number(),port);
+        }
+        for port in [serde_json::json!(53),serde_json::json!("4500"),serde_json::json!(null)]{
+            let config=serde_json::from_value(serde_json::json!({"providers":{"warp":{"warp_port":port}}}))?;
+            assert!(warp_port(&config).is_err());
+        }
+        Ok(())
+    }
     #[test]
     fn missing_output_directory_reports_how_to_configure() -> Result<()> {
         let blank=Value::String("  ".into());

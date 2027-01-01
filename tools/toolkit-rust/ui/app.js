@@ -254,7 +254,7 @@ $("mrs-run").onclick=()=>work(async()=>{
   }finally{if(summaryMode&&!$("log-panel").hidden)void refreshSummary();}
 });
 function providerForm(){
-  return {provider:activeProvider,openvpn:$("provider-ov").checked,wireguard:$("provider-wg").checked,udp_zip:$("provider-udp").value.trim(),tcp_zip:$("provider-tcp").value.trim(),out_dir:$("warp-dir").value.trim(),single_file:$("provider-single").value==="true",exclude_streaming:$("provider-exclude").checked,safe_paths:$("provider-safe").checked};
+  return {provider:activeProvider,openvpn:$("provider-ov").checked,wireguard:$("provider-wg").checked,udp_zip:$("provider-udp").value.trim(),tcp_zip:$("provider-tcp").value.trim(),out_dir:$("warp-dir").value.trim(),single_file:$("provider-single").value==="true",exclude_streaming:$("provider-exclude").checked,safe_paths:$("provider-safe").checked,...(activeProvider==="warp"?{warp_port:Number($("warp-port").value)}:{})};
 }
 function storeProvider(){
   const {safe_paths,provider,...settings}=providerForm();
@@ -265,6 +265,9 @@ function restoreProvider(provider){
   $("provider").value=provider;$("provider-ov").checked=p.openvpn??provider!=="warp";$("provider-wg").checked=p.wireguard??provider!=="surfshark";
   $("provider-udp").value=p.udp_zip??"";$("provider-tcp").value=p.tcp_zip??"";$("warp-dir").value=p.out_dir??"";
   $("provider-safe").checked=false;$("provider-remember").checked=p.remember_credentials??providerAccounts[provider]?.saved??false;
+  const ports=state.warp_ports??[];
+  $("warp-port").replaceChildren(...ports.map(port=>new Option(port===ports[0]?`${port}（預設）`:String(port),String(port))));
+  $("warp-port").value=String(p.warp_port??ports[0]??"");
   $("provider-single").value=String(p.single_file??false);$("provider-exclude").checked=p.exclude_streaming??true;
   refreshProvider();
 }
@@ -278,6 +281,7 @@ function refreshProvider(){
   $("provider-udp-label").textContent=ss?"OpenVPN ZIP":"OpenVPN UDP ZIP";
   for(const id of ["provider-udp","provider-tcp"])$(id).disabled=busy||!$("provider-ov").checked;
   document.querySelectorAll('[data-kind="zip"]').forEach(b=>b.disabled=busy||!$("provider-ov").checked);
+  $("warp-port-label").hidden=!warp;$("warp-port").hidden=!warp;$("warp-port").disabled=busy||!warp;
   $("warp-schedule").disabled=busy||!warp;
   $("warp-network-schedule").hidden=!warp;$("warp-network-schedule").disabled=busy||!warp;
   const account=providerAccounts[activeProvider]??{};
