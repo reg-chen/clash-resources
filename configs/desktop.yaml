@@ -166,6 +166,7 @@ proxy-groups:
     icon: https://icons.reginald.win/fluent-emoji-flat/globe-showing-asia-australia.svg
     proxies:
       - AREA-COMBINE
+      - WARP
       - DIRECT
       - REJECT
 
