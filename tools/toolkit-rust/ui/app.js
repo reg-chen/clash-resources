@@ -177,11 +177,12 @@ async function refreshSchedule(){
     const name={mrs:"Clash Local MRS Refresh",warp:"Clash WARP Refresh",warp_network:"Clash WARP Network Refresh"}[task];
     const row=rows.find(x=>x.name===name);
     const status=$("schedule-status");
-    status.textContent=!row?.installed?"尚未安裝":("已安裝 · "+(["未知","停用","排隊中","就緒","執行中"][row.state]??row.state)+" · Last result: "+(row.last_result??"—")+"\n"+(row.executable_matches?"排程 EXE 與目前版本一致":"排程 EXE 路徑或內容不同，請更新"));
+    status.textContent=!row?.installed?"尚未安裝":("已安裝 · "+(["未知","停用","排隊中","就緒","執行中"][row.state]??row.state)+" · Last result: "+(row.last_result??"—")+"\n"+(!row.executable_ready?"排程 EXE 路徑不符或檔案遺失":row.executable_matches?"排程 EXE 與主程式一致":"排程 EXE 與主程式內容不同"));
     status.title=row?.action_path??"";
   }catch(e){$("schedule-status").textContent="狀態查詢失敗："+e}
 }
 async function openSchedule(kind){
+  $("schedule-auto-update").checked=Boolean(state.auto_update_scheduler);
   task=kind;$("schedule-title").textContent=(kind==="mrs"?"MRS":kind==="warp_network"?"WARP 網路變更":"WARP")+" 工作排程";
   $("schedule-fields").replaceChildren();$("schedule-result").textContent="";$("schedule-status").textContent="查詢中";
   if(kind==="mrs"){

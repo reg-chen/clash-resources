@@ -48,7 +48,7 @@ struct Plan {
 
 // The portable directory may be user-writable. Never run a helper with a
 // privileged token, even if someone manually launched Toolkit as administrator.
-fn require_normal_token() -> Result<()> {
+pub(crate) fn require_normal_token() -> Result<()> {
     let mut token = std::ptr::null_mut();
     super::native::win(unsafe { OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut token) })?;
     let token = Handle(token);
@@ -69,7 +69,7 @@ fn require_normal_token() -> Result<()> {
     );
     Ok(())
 }
-fn regular(path: &Path, directory: bool) -> Result<()> {
+pub(crate) fn regular(path: &Path, directory: bool) -> Result<()> {
     let meta = fs::symlink_metadata(path)?;
     ensure!(
         meta.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT == 0,
@@ -296,6 +296,14 @@ fn finish() -> Result<()> {
     let candidate = dir.join(CANDIDATE);
     let backup = dir.join(BACKUP);
     let _lock = lock()?;
+    // Serialize against task installation/removal and GUI replacement.
+    let _scheduler_lock = if dunce::canonicalize(crate::scheduler::scheduler_executable()?)
+        .is_ok_and(|path| dunce::canonicalize(&target).is_ok_and(|actual| actual == path))
+    {
+        Some(crate::scheduler::executable_lock()?)
+    } else {
+        None
+    };
     ensure!(
         has_hash(&own, &plan.installed_sha256)
             && has_hash(&target, &plan.installed_sha256)
@@ -343,7 +351,14 @@ fn finish() -> Result<()> {
             "Original executable backup failed verification"
         );
         File::create(dir.join(FINISHED))?;
-        status("Toolkit 已更新", true);
+        status(
+            if _scheduler_lock.is_some() {
+                "排程 Toolkit 已更新"
+            } else {
+                "Toolkit 已更新"
+            },
+            true,
+        );
         launch(&target, dir, plan.restart)?;
         Ok(())
     })();

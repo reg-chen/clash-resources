@@ -21,6 +21,8 @@ fn main() {
                 "check_update",
                 "install_update",
                 "save_auto_check_update",
+                "save_auto_update_scheduler",
+                "install_update_pair",
                 "begin_output_setup",
                 "save_initial_output",
                 "mrs_summary_history",

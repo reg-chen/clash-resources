@@ -122,6 +122,12 @@ pub fn scheduler_executable()->Result<PathBuf>{
 }
 #[cfg(windows)]
 mod native;
+#[cfg(windows)]
+pub(crate) use native::lock as executable_lock;
+#[cfg(windows)]
+pub(crate) fn update_verified_executable(source:&Path,sha256:&str)->Result<bool>{
+    native::update_verified_executable(source,sha256)
+}
 pub fn install(schedule:&Schedule)->Result<String>{
     schedule.arguments()?;
     ensure!(cfg!(feature="gui") && !cfg!(debug_assertions),"請使用 Actions 提供的完整 Toolkit EXE 安裝排程（非 Debug/Core 測試版本）。");
@@ -151,6 +157,7 @@ pub struct TaskStatus{
     pub last_result:Option<i64>,
     pub action_path:Option<String>,
     #[serde(default)] pub executable_matches:Option<bool>,
+    #[serde(default)] pub executable_ready:Option<bool>,
 }
 pub fn status()->Result<Vec<TaskStatus>>{
     #[cfg(windows)]
@@ -159,13 +166,15 @@ pub fn status()->Result<Vec<TaskStatus>>{
         let source_hash=crate::mrs::provenance::file_digest(&std::env::current_exe()?)?;
         let expected=scheduler_executable()?;
         let expected_canonical=dunce::canonicalize(&expected).ok();
+        let scheduled_hash=crate::mrs::provenance::file_digest(&expected).ok();
         for row in &mut rows{
             if row.installed{
-                row.executable_matches=Some(row.action_path.as_deref().is_some_and(|path|{
-                    let path=Path::new(path);
+                let ready=row.action_path.as_deref().is_some_and(|path|{
                     expected_canonical.as_ref().is_some_and(|expected|dunce::canonicalize(path).is_ok_and(|actual|&actual==expected))
-                    && crate::mrs::provenance::file_digest(path).is_ok_and(|hash|hash==source_hash)
-                }));
+                    && scheduled_hash.is_some()
+                });
+                row.executable_ready=Some(ready);
+                row.executable_matches=Some(ready && scheduled_hash.as_ref()==Some(&source_hash));
             }
         }
         Ok(rows)

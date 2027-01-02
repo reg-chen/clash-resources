@@ -12,11 +12,13 @@ function fixture(enabled=false) {
       classList:{toggle(){}},setAttribute(){},addEventListener(){},showModal(){this.open=true;},close(){this.open=false;}});
     return els.get(id);
   };
-  const context={$,state:{auto_check_update:enabled},busy:false,log(){},setBusy(value){context.busy=value;},
+  const context={$,state:{auto_check_update:enabled,auto_update_scheduler:false},busy:false,log(){},setBusy(value){context.busy=value;},
+    work:async fn=>fn(),refreshSchedule:async()=>{},
     invoke:async(command,args)=>{
       calls.push({command,args});
       if(command==="check_update")return {available:true,published_at:"2027-01-01T00:00:00Z",size:19308544,sha256:"ab".repeat(32)};
       if(command==="install_update")return true;
+      if(command==="install_update_pair")return {restart:false,message:"排程 EXE 已更新"};
     }};
   vm.createContext(context);vm.runInContext(source,context);
   return {context,$,calls,flush:()=>new Promise(resolve=>setImmediate(resolve))};
@@ -45,4 +47,17 @@ test("explicit update checks, persists preference, and sends only the selected d
   assert.equal(f.calls[2].args.sha256,"ab".repeat(32));
   assert.equal(Object.keys(f.calls[2].args).length,1);
   assert.equal(f.context.busy,true);
+});
+
+test("schedule dialog saves shared opt-in and can update both executable copies",async()=>{
+  const f=fixture();
+  f.$("schedule-auto-update").checked=true;
+  await f.$("schedule-auto-update").onchange();
+  assert.equal(f.context.state.auto_update_scheduler,true);
+  assert.equal(f.calls[0].command,"save_auto_update_scheduler");
+  assert.equal(f.calls[0].args.enabled,true);
+  await f.$("schedule-update-pair").onclick();
+  assert.equal(f.calls[1].command,"install_update_pair");
+  assert.equal(f.calls[1].args,undefined);
+  assert.equal(f.$("schedule-result").textContent,"排程 EXE 已更新");
 });

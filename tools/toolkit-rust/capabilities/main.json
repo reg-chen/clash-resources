@@ -11,6 +11,8 @@
     "allow-check-update",
     "allow-install-update",
     "allow-save-auto-check-update",
+    "allow-save-auto-update-scheduler",
+    "allow-install-update-pair",
     "allow-begin-output-setup",
     "allow-save-initial-output",
     "core:window:allow-close",

@@ -138,6 +138,9 @@ fn main()->std::process::ExitCode{
         if args.warp_network{warp::run_warp_network_cli(args.out_dir.as_deref(),timeout,args.log_file.as_deref())}
         else{warp::run_warp_cli(args.out_dir.as_deref(),timeout,args.log_file.as_deref(),args.warp_port)}
     };
+    if args.mrs || args.warp {
+        vpn_network_toolkit_core::update::after_scheduled_task();
+    }
     std::process::ExitCode::from(code as u8)
 }
 

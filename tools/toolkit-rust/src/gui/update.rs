@@ -30,3 +30,23 @@ pub(super) async fn install_update(app: AppHandle, sha256: String) -> Reply<bool
     }
     Ok(staged)
 }
+
+#[tauri::command]
+pub(super) async fn save_auto_update_scheduler(enabled: bool) -> Reply<()> {
+    blocking(move || update::save_auto_update_scheduler(enabled)).await
+}
+#[tauri::command]
+pub(super) async fn install_update_pair(app: AppHandle) -> Reply<update::PairUpdateResult> {
+    let result = blocking(move || {
+        let result = update::install_pair()?;
+        if result.restart {
+            UPDATE_READY.store(true, Ordering::Release);
+        }
+        Ok(result)
+    })
+    .await?;
+    if result.restart {
+        app.exit(0);
+    }
+    Ok(result)
+}

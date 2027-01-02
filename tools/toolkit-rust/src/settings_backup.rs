@@ -83,7 +83,7 @@ fn portable_profile(profile:&Map<String,Value>)->Result<Map<String,Value>>{
     Ok(p)
 }
 fn portable_settings(config:&Map<String,Value>)->Result<Map<String,Value>>{
-    let mut result=copy_fields(config,&["provider","theme"],&["auto_check_update"])?;
+    let mut result=copy_fields(config,&["provider","theme"],&["auto_check_update","auto_update_scheduler"])?;
     if let Some(theme)=result.get("theme"){ensure!(theme.as_str().is_some_and(settings::valid_theme),"Invalid theme");}
     if let Some(name)=result.get("provider"){ensure!(name.as_str().is_some_and(|s|NAMES.contains(&s)),"Unknown provider");}
     let mut providers=Map::new();
@@ -170,6 +170,7 @@ pub fn import_settings(path:&Path,password:&str)->Result<bool>{
     let old_config=settings::load_settings()?;
     if !config.contains_key("theme"){config.insert("theme".into(),json!(settings::theme(&old_config)));}
     if !config.contains_key("auto_check_update"){config.insert("auto_check_update".into(),json!(crate::update::auto_check(&old_config)));}
+    if !config.contains_key("auto_update_scheduler"){config.insert("auto_update_scheduler".into(),json!(crate::update::auto_update_scheduler(&old_config)));}
     // Older backups do not specify a WARP port; preserve a local selection.
     if config.get("providers").and_then(|p|p.get("warp")).and_then(|p|p.get("warp_port")).is_none(){
         if old_config.get("providers").and_then(|p|p.get("warp")).and_then(|p|p.get("warp_port")).is_some(){
@@ -264,6 +265,16 @@ mod tests {
         let mut invalid=complete;invalid["UnresolvedCount"]=json!(0);
         assert!(merge_uwp_snapshot(&mut target,&old,Some(&invalid)).is_err());
         assert_eq!(target,before);
+        Ok(())
+    }
+    #[test]
+    fn portable_update_preferences_are_independent_and_validated()->Result<()>{
+        let config=serde_json::from_value(json!({"auto_check_update":false,"auto_update_scheduler":true}))?;
+        let out=portable_settings(&config)?;
+        assert_eq!(out["auto_check_update"],false);
+        assert_eq!(out["auto_update_scheduler"],true);
+        let invalid=serde_json::from_value(json!({"auto_update_scheduler":"true"}))?;
+        assert!(portable_settings(&invalid).is_err());
         Ok(())
     }
     #[test]

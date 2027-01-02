@@ -71,3 +71,15 @@ function scheduleUpdateCheck(){
   if(setup.open)setup.addEventListener("close",()=>void checkToolkitUpdate(),{once:true});
   else void checkToolkitUpdate();
 }
+
+$("schedule-auto-update").onchange=()=>work(async()=>{
+  const enabled=$("schedule-auto-update").checked;
+  try{await invoke("save_auto_update_scheduler",{enabled});state.auto_update_scheduler=enabled;}
+  catch(e){$("schedule-auto-update").checked=Boolean(state.auto_update_scheduler);throw e;}
+});
+$("schedule-update-pair").onclick=()=>work(async()=>{
+  $("schedule-result").textContent="檢查及更新中…";
+  const result=await invoke("install_update_pair");
+  $("schedule-result").textContent=result.message;
+  if(!result.restart)await refreshSchedule();
+});

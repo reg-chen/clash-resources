@@ -46,10 +46,13 @@ pub struct UpdateInfo {
 }
 
 fn client() -> Result<Client> {
+    client_with_timeout(Duration::from_secs(180))
+}
+fn client_with_timeout(timeout: Duration) -> Result<Client> {
     Ok(Client::builder()
         .user_agent("VPN-Network-Toolkit/Release-Update")
         .connect_timeout(Duration::from_secs(15))
-        .timeout(Duration::from_secs(180))
+        .timeout(timeout)
         .redirect(reqwest::redirect::Policy::custom(|attempt| {
             let url = attempt.url();
             if attempt.previous().len() < 6
@@ -161,9 +164,62 @@ fn info(release: &Release, installed: &Path) -> Result<UpdateInfo> {
 }
 pub fn check() -> Result<UpdateInfo> {
     ensure!(cfg!(windows), "自我更新僅支援 Windows Toolkit");
-    info(&release(&client()?)?, &std::env::current_exe()?)
+    let client = client()?;
+    let installed = std::env::current_exe()?;
+    let installed_sha256 = sha256_file(&installed)?;
+    let probe = latest_checksum(&client)?;
+    if installed_sha256 == probe.hash {
+        return Ok(UpdateInfo {
+            available: false,
+            installed_sha256,
+            sha256: probe.hash,
+            size: std::fs::metadata(installed)?.len(),
+            published_at: String::new(),
+        });
+    }
+    let latest = checked_release(&client, &probe)?;
+    info(&latest, &installed)
 }
-#[cfg(any(windows, test))]
+struct ChecksumProbe {
+    hash: String,
+    bytes: Vec<u8>,
+}
+fn latest_checksum(client: &Client) -> Result<ChecksumProbe> {
+    let response = client
+        .get(format!("{DOWNLOAD}{SUMS}"))
+        .header("Cache-Control", "no-cache")
+        .send()?
+        .error_for_status()?;
+    let bytes = bounded_read(response, 4096)?;
+    Ok(ChecksumProbe {
+        hash: checksum(&bytes)?,
+        bytes,
+    })
+}
+fn verify_sums(release: &Release, bytes: &[u8]) -> Result<()> {
+    ensure!(
+        bytes.len() as u64 == release.sums.size,
+        "Incomplete SHA256SUMS"
+    );
+    ensure!(
+        sha256_reader(&mut &*bytes)? == digest(&release.sums)?,
+        "SHA256SUMS digest mismatch"
+    );
+    ensure!(
+        checksum(bytes)? == digest(&release.executable)?,
+        "Release metadata and SHA256SUMS disagree"
+    );
+    Ok(())
+}
+fn checked_release(client: &Client, probe: &ChecksumProbe) -> Result<Release> {
+    let latest = release(client)?;
+    ensure!(
+        digest(&latest.executable)? == probe.hash,
+        "Release 已變更，請重新檢查更新"
+    );
+    verify_sums(&latest, &probe.bytes)?;
+    Ok(latest)
+}
 fn checksum(bytes: &[u8]) -> Result<String> {
     let text = std::str::from_utf8(bytes).context("Invalid SHA256SUMS encoding")?;
     let rows: Vec<_> = text.lines().filter(|l| !l.trim().is_empty()).collect();
@@ -236,19 +292,13 @@ fn download(client: &Client, release: &Release, path: &Path) -> Result<()> {
             .error_for_status()?,
         release.sums.size,
     )?;
-    ensure!(
-        sums.len() as u64 == release.sums.size,
-        "Incomplete SHA256SUMS"
-    );
-    ensure!(
-        sha256_reader(&mut sums.as_slice())? == digest(&release.sums)?,
-        "SHA256SUMS digest mismatch"
-    );
+    verify_sums(release, &sums)?;
+    download_executable(client, release, path)
+}
+/// The caller has already verified SHA256SUMS against the Release metadata.
+#[cfg(any(windows, test))]
+fn download_executable(client: &Client, release: &Release, path: &Path) -> Result<()> {
     let expected = digest(&release.executable)?;
-    ensure!(
-        checksum(&sums)? == expected,
-        "Release metadata and SHA256SUMS disagree"
-    );
     let mut res = client
         .get(&release.executable.browser_download_url)
         .send()?
@@ -297,6 +347,12 @@ pub fn install(expected: &str, restart: bool) -> Result<bool> {
         anyhow::bail!("自我更新僅支援 Windows Toolkit")
     }
 }
+mod scheduled;
+pub use scheduled::{
+    after_scheduled_task, auto_update as auto_update_scheduler, install_pair,
+    save_auto_update as save_auto_update_scheduler, PairUpdateResult,
+};
+
 pub fn auto_check(config: &serde_json::Map<String, serde_json::Value>) -> bool {
     config
         .get("auto_check_update")
@@ -370,6 +426,24 @@ mod tests {
             .unwrap()
             .push(good["assets"][0].clone());
         assert!(parse_release(&serde_json::to_vec(&duplicate).unwrap()).is_err());
+    }
+    #[test]
+    fn checksum_probe_must_match_both_release_assets() {
+        let mut data = meta();
+        let sums = format!("{}  {EXE}\n", "ab".repeat(32)).into_bytes();
+        data["assets"][1]["size"] = serde_json::json!(sums.len());
+        data["assets"][1]["digest"] = serde_json::json!(format!(
+            "sha256:{}",
+            sha256_reader(&mut sums.as_slice()).unwrap()
+        ));
+        let parsed = parse_release(&serde_json::to_vec(&data).unwrap()).unwrap();
+        assert!(verify_sums(&parsed, &sums).is_ok());
+        let mut corrupt = sums.clone();
+        corrupt[0] = b'c';
+        assert!(verify_sums(&parsed, &corrupt).is_err());
+        data["assets"][0]["digest"] = serde_json::json!(format!("sha256:{}", "cd".repeat(32)));
+        let changed = parse_release(&serde_json::to_vec(&data).unwrap()).unwrap();
+        assert!(verify_sums(&changed, &sums).is_err());
     }
     #[test]
     fn checksum_is_strict_and_streaming_download_rejects_corruption() {

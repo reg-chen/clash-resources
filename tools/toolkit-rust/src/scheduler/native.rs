@@ -40,7 +40,7 @@ fn connected_user(service:&ITaskService)->Result<String>{
     ensure!(!user.is_empty(),"Task Scheduler 未回傳目前使用者");
     Ok(if domain.is_empty()||user.contains('\\'){user}else{format!("{domain}\\{user}")})
 }
-fn lock()->Result<File>{
+pub(crate) fn lock()->Result<File>{
     let root=crate::paths::local_root()?;
     fs::create_dir_all(&root)?;
     let lock=OpenOptions::new().create(true).truncate(false).read(true).write(true).open(root.join("scheduler.lock"))?;
@@ -135,6 +135,7 @@ impl ExeTransaction{
         let directory=self.prepare()?;
         let stage=directory.join("candidate.exe");
         fs::copy(source,&stage)?;
+        OpenOptions::new().write(true).open(&stage)?.sync_all()?;
         ensure!(file_digest(&stage)?==hash,"Copied Toolkit SHA256 mismatch");
         if self.target.is_file(){
             let backup=self.backup();
@@ -153,6 +154,12 @@ impl ExeTransaction{
         }
         ensure!(file_digest(&self.target)?==hash,"Installed Toolkit SHA256 mismatch");
         Ok((hash,true))
+    }
+    // Registration must not downgrade an independently updated scheduled EXE
+    // merely because the portable GUI is older. Explicit pair update uses copy.
+    fn ensure_installed(&mut self,source:&Path)->Result<(String,bool)>{
+        if self.target.is_file(){return Ok((file_digest(&self.target)?,false));}
+        self.copy(source)
     }
     fn remove(&mut self)->Result<()>{
         if self.target.is_file(){
@@ -217,7 +224,7 @@ pub(super) fn install(schedule:&Schedule)->Result<String>{
         let mut committed=false;
         let result=(||->Result<String>{
             paused.pause(&folder)?;
-            let(hash,updated)=transaction.copy(&source)?;
+            let(hash,updated)=transaction.ensure_installed(&source)?;
             unsafe{
                 folder.RegisterTaskDefinition(&BSTR::from(task.name()),&definition,TASK_CREATE_OR_UPDATE.0,
                     &user_variant,&empty,TASK_LOGON_INTERACTIVE_TOKEN,&empty)?;
@@ -230,11 +237,49 @@ pub(super) fn install(schedule:&Schedule)->Result<String>{
             ensure!(actual_path.eq_ignore_ascii_case(target.to_str().context("Invalid target path")?) && actual_args==args,
                 "Task registered but its action does not match the requested executable/arguments");
             let actual_hash=file_digest(&target)?;
-            ensure!(actual_hash==hash && file_digest(&source)?==hash,"排程 EXE 未更新：SHA256 不符");
-            Ok(format!("{}\n{}\nSHA256: {}",if updated{"排程已安裝／更新，EXE 已替換"}else{"排程已安裝／更新，EXE 內容相同"},target.display(),actual_hash))
+            ensure!(actual_hash==hash,"排程 EXE 驗證失敗：SHA256 不符");
+            Ok(format!("{}\n{}\nSHA256: {}",if updated{"排程已安裝／更新，EXE 已建立"}else{"排程已安裝／更新，既有 EXE 保留"},target.display(),actual_hash))
         })();
         let binary=transaction.finish(committed);
         let restore=paused.restore(committed.then_some(task));
+        complete(result,binary,restore)
+    })
+}
+pub(super) fn update_verified_executable(source:&Path,sha256:&str)->Result<bool>{
+    let source=source.to_owned();
+    let sha256=sha256.to_owned();
+    worker(move||{
+        let _lock=lock()?;
+        let (_service,folder)=connect()?;
+        let target=scheduler_executable()?;
+        ensure!(crate::update::sha256_file(&source)?==sha256,"更新檔 SHA256 不符");
+        let mut installed=false;
+        for name in TASKS{
+            if let Some(task)=get(&folder,name)?{
+                installed=true;
+                let (path,_)=action(&task)?.context("排程未使用單一 EXE 動作")?;
+                ensure!(path.eq_ignore_ascii_case(target.to_str().context("Invalid target path")?),
+                    "排程 EXE 路徑不符，請重新安裝該排程：{}",name.name());
+            }
+        }
+        ensure!(installed,"排程已被移除，請重新檢查更新");
+        crate::windows::update::regular(&source,false)?;
+        match fs::symlink_metadata(&target){
+            Ok(_)=>crate::windows::update::regular(&target,false)?,
+            Err(e) if e.kind()==std::io::ErrorKind::NotFound=>{},
+            Err(e)=>return Err(e.into()),
+        }
+        if target.is_file() && file_digest(&target)?==sha256{return Ok(false);}
+        let mut paused=Paused::new();
+        let mut transaction=ExeTransaction::new(&target);
+        let result=(||->Result<bool>{
+            paused.pause(&folder)?;
+            let (hash,updated)=transaction.copy(&source)?;
+            ensure!(hash==sha256,"排程 EXE 更新後 SHA256 不符");
+            Ok(updated)
+        })();
+        let binary=transaction.finish(result.is_ok());
+        let restore=paused.restore(None);
         complete(result,binary,restore)
     })
 }
@@ -272,11 +317,11 @@ pub(super) fn status()->Result<Vec<TaskStatus>>{
         let(_service,folder)=connect()?;
         TASKS.into_iter().map(|name|->Result<TaskStatus>{
             let Some(task)=get(&folder,name)? else{return Ok(TaskStatus{
-                name:name.name().into(),installed:false,enabled:false,state:0,last_result:None,action_path:None,executable_matches:None,
+                name:name.name().into(),installed:false,enabled:false,state:0,last_result:None,action_path:None,executable_matches:None,executable_ready:None,
             });};
             unsafe{Ok(TaskStatus{
                 name:name.name().into(),installed:true,enabled:task.Enabled()?.0!=0,state:task.State()?.0 as u32,
-                last_result:Some(i64::from(task.LastTaskResult()?)),action_path:action(&task)?.map(|(p,_)|p),executable_matches:None,
+                last_result:Some(i64::from(task.LastTaskResult()?)),action_path:action(&task)?.map(|(p,_)|p),executable_matches:None,executable_ready:None,
             })}
         }).collect()
     })
@@ -303,6 +348,13 @@ mod tests{
         let mut transaction=ExeTransaction::new(&target);
         assert!(!transaction.copy(&source)?.1);
         transaction.finish(true)?;
+        fs::write(&source,b"older GUI")?;
+        let latest=fs::read(&target)?;
+        let mut transaction=ExeTransaction::new(&target);
+        assert!(!transaction.ensure_installed(&source)?.1);
+        transaction.finish(true)?;
+        assert_eq!(fs::read(&target)?,latest);
+        fs::write(&source,&latest)?;
         let mut transaction=ExeTransaction::new(&target);
         transaction.remove()?;
         assert!(!target.is_file());
