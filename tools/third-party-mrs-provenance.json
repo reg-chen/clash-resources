@@ -7,11 +7,11 @@
         "rules/ads/mrs/antiad.mrs",
         "rules/ads/mrs/combined.mrs"
       ],
-      "pinned_source_url": "https://raw.githubusercontent.com/privacy-protection-tools/anti-AD/31a803af4decaccd21f7c419b8721a4c9a873ba1/anti-ad-clash.yaml",
-      "source_commit_sha": "31a803af4decaccd21f7c419b8721a4c9a873ba1",
-      "source_commit_url": "https://github.com/privacy-protection-tools/anti-AD/commit/31a803af4decaccd21f7c419b8721a4c9a873ba1",
-      "source_sha256": "54ecb557e28891fc606d74fb74fe04c19ba8e40f4a9825ff0b455f18498b69c1",
-      "source_size_bytes": 2942164,
+      "pinned_source_url": "https://raw.githubusercontent.com/privacy-protection-tools/anti-AD/e95393af489b05ea539a537281543bdc4f324172/anti-ad-clash.yaml",
+      "source_commit_sha": "e95393af489b05ea539a537281543bdc4f324172",
+      "source_commit_url": "https://github.com/privacy-protection-tools/anti-AD/commit/e95393af489b05ea539a537281543bdc4f324172",
+      "source_sha256": "a2325576f8e898f6688ecae6dab46636f289e10287d49215f23c4d5317449b14",
+      "source_size_bytes": 2950076,
       "source_snapshot_path": "sources/mrs/ads-antiad.yaml",
       "source_url": "https://raw.githubusercontent.com/privacy-protection-tools/anti-AD/master/anti-ad-clash.yaml"
     },
@@ -303,11 +303,11 @@
         "rules/security/mrs/combined-ip.mrs",
         "rules/security/mrs/combined.mrs"
       ],
-      "pinned_source_url": "https://raw.githubusercontent.com/MetaMask/eth-phishing-detect/5c0ae5f0efe823828dc78eabe1b7b2cb48b60e95/src/config.json",
-      "source_commit_sha": "5c0ae5f0efe823828dc78eabe1b7b2cb48b60e95",
-      "source_commit_url": "https://github.com/MetaMask/eth-phishing-detect/commit/5c0ae5f0efe823828dc78eabe1b7b2cb48b60e95",
-      "source_sha256": "5635b0345888748be63d54cff6586da319fdb61e1dcd5f24939d30e4413e66c3",
-      "source_size_bytes": 3886695,
+      "pinned_source_url": "https://raw.githubusercontent.com/MetaMask/eth-phishing-detect/7d23af2f1e1ba400b559f5566e56ef1a5d105084/src/config.json",
+      "source_commit_sha": "7d23af2f1e1ba400b559f5566e56ef1a5d105084",
+      "source_commit_url": "https://github.com/MetaMask/eth-phishing-detect/commit/7d23af2f1e1ba400b559f5566e56ef1a5d105084",
+      "source_sha256": "7e39f6997184371f178c04e330e352d030cd6d5341d9e8b4496e6b7c7ca7e4db",
+      "source_size_bytes": 3885251,
       "source_snapshot_path": "sources/mrs/security-metamask.json",
       "source_url": "https://raw.githubusercontent.com/MetaMask/eth-phishing-detect/main/src/config.json"
     },
@@ -343,7 +343,7 @@
   "outputs": [
     {
       "build_fingerprint": {
-        "builder": "5779e4848aacf9ee5b465ee69e8d6ed14fc817907c1be7645027e32966cf4258",
+        "builder": "d8706a28bc5f41a78492ee42985f555bbefc2a87f2028c4af9646a77213bf209",
         "compiler": "9c927c23d633c486dd22badbc093a7f4d1bf95460925e37a0c85cb7fb6efc169",
         "entry": {
           "format": "yaml",
@@ -352,16 +352,16 @@
           "target": "rules/ads/mrs/antiad.mrs"
         },
         "schema": 1,
-        "source": "54ecb557e28891fc606d74fb74fe04c19ba8e40f4a9825ff0b455f18498b69c1"
+        "source": "a2325576f8e898f6688ecae6dab46636f289e10287d49215f23c4d5317449b14"
       },
       "path": "rules/ads/mrs/antiad.mrs",
-      "sha256": "69968d46094b55f18a45e787bc5257af282810bb797d42b9a1d3dbac4d47dbf4",
-      "size_bytes": 923151
+      "sha256": "a9f63822e6bd4584ed1c44ff16b1570a97b5ea34a62a67ae5dc53738b6260d69",
+      "size_bytes": 924930
     },
     {
       "path": "rules/ads/mrs/combined.mrs",
-      "sha256": "6b514edf7f303bf95faf44557a3faa2bc9f0f1e58f1d330ffc47b5127d4f9af9",
-      "size_bytes": 2474747
+      "sha256": "63b69f54e6690eaa9caa3d4da97a5eb381b8a6c093549dac50e92235c96571df",
+      "size_bytes": 2474511
     },
     {
       "path": "rules/privacy/mrs/combined.mrs",
@@ -375,8 +375,8 @@
     },
     {
       "path": "rules/security/mrs/combined.mrs",
-      "sha256": "79d067808e9015d21bde623f7c673109132c14f85e2de26f3b5aebb31fb9929a",
-      "size_bytes": 10743246
+      "sha256": "dc680356c025fd9b4ab0dcd30df9ca27ad25b5a41288cc0125f8865c4ff0e98c",
+      "size_bytes": 10640974
     }
   ],
   "schema": 2
