@@ -84,3 +84,7 @@ dialog{max-height:calc(100vh - 32px);overflow:auto}
 #credential-fields{display:grid;gap:7px}
 #credential-fields input{margin-bottom:8px}
 #credential-form>.actions{margin-top:auto;padding-top:14px}
+
+#update-open.has-update{position:relative;border-color:var(--focus)}
+#update-open.has-update::after{content:"";width:7px;height:7px;border-radius:50%;background:var(--focus);position:absolute;right:5px;top:5px}
+#update-details,#update-last-result{overflow-wrap:anywhere}

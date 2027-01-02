@@ -39,7 +39,7 @@ pub fn initial_state()->Result<Value>{
         "mrs":{"directory":profile.get("directory"),"mihomo":profile.get("mihomo"),"sources":super::credential_flows::source_views(mrs::source::profile_definitions(profile.get("sources").unwrap_or(&Value::Null))?),"hours":profile.get("hours")},
         "catalog":catalog,"output_setup":output::output_setup(&profile,&config),
         "provider":config.get("provider"),"providers":providers,"warp_ports":crate::providers::warp::PORTS,
-        "theme":settings::theme(&config),
+        "theme":settings::theme(&config),"auto_check_update":crate::update::auto_check(&config),"update_result":crate::update::result_status(),
         "warp_schedule":config.get("warp_schedule"),"warp_network_schedule":config.get("warp_network_schedule"),
         "doh":{"cert_root":output::path_value(config.get("doh").and_then(|d|d.get("cert_root"))),"host":config.get("doh").and_then(|d|d.get("host")).and_then(Value::as_str).unwrap_or("127.0.0.1")}
     }))

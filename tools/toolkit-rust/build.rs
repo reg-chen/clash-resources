@@ -18,6 +18,9 @@ fn main() {
         let attributes=tauri_build::Attributes::new().app_manifest(
             tauri_build::AppManifest::new().commands(&[
                 "initial_state",
+                "check_update",
+                "install_update",
+                "save_auto_check_update",
                 "begin_output_setup",
                 "save_initial_output",
                 "mrs_summary_history",

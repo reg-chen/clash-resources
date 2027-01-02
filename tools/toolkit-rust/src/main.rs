@@ -12,8 +12,8 @@ fn positive_timeout(value:&str)->Result<f64,String>{
 }
 
 #[derive(Parser)]
-#[command(about="VPN Network Toolkit — headless WARP, MRS and output settings")]
-#[command(group(clap::ArgGroup::new("mode").required(true).multiple(true).args(["warp","mrs","set_dir","set_pia_dir","set_surfshark_dir","set_warp_dir","set_mrs_dir","set_doh_dir","set_warp_port"])))]
+#[command(about="VPN Network Toolkit — headless WARP, MRS, output settings and self-update")]
+#[command(group(clap::ArgGroup::new("mode").required(true).multiple(true).args(["warp","mrs","set_dir","set_pia_dir","set_surfshark_dir","set_warp_dir","set_mrs_dir","set_doh_dir","set_warp_port","check_update","update"])))]
 #[command(group(clap::ArgGroup::new("set_dirs").multiple(true).args(["set_dir","set_pia_dir","set_surfshark_dir","set_warp_dir","set_mrs_dir","set_doh_dir"])))]
 struct Args{
     #[arg(long,conflicts_with_all=["mrs","set_dirs","set_warp_port"])]
@@ -38,6 +38,10 @@ struct Args{
     warp_port:Option<warp::WarpPort>,
     #[arg(long,conflicts_with_all=["warp","mrs","set_dirs","out_dir","timeout","log_file"],help="Save approved WARP UDP port without generating a key")]
     set_warp_port:Option<warp::WarpPort>,
+    #[arg(long,conflicts_with_all=["update","warp","mrs","set_dirs","set_warp_port","out_dir","timeout","log_file"],help="Check the official Toolkit Release by SHA-256")]
+    check_update:bool,
+    #[arg(long,conflicts_with_all=["check_update","warp","mrs","set_dirs","set_warp_port","out_dir","timeout","log_file"],help="Download, verify and replace this Toolkit after it exits")]
+    update:bool,
     #[arg(long,conflicts_with="set_dirs",help="Override the output directory for this run")]
     out_dir:Option<PathBuf>,
     #[arg(long,conflicts_with_all=["mrs","set_dirs"],value_parser=positive_timeout)]
@@ -100,14 +104,36 @@ fn elevated_dispatch()->Option<i32>{
     };
     Some(code)
 }
+fn update_cli(install:bool)->i32{
+    use vpn_network_toolkit_core::update;
+    let mut log=match Capture::open(LogKind::Update,None,false,|_|{}){
+        Ok(log)=>log,
+        Err(error)=>{eprintln!("Update log: {error:#}");return 2;}
+    };
+    let mut emit=|message:&str|->anyhow::Result<()>{
+        println!("{message}");
+        log.emit(message)
+    };
+    match (||->anyhow::Result<()>{
+        let release=update::check()?;
+        if !release.available{emit("目前已是最新版本")?;return Ok(());}
+        emit(&format!("有更新：{} ({} bytes, SHA-256 {})",release.published_at,release.size,release.sha256))?;
+        if install{
+            if update::install(&release.sha256,false)?{emit("已驗證更新，將於程式退出後替換執行檔。")?;}
+            else{emit("目前已是最新版本")?;}
+        }
+        Ok(())
+    })(){Ok(())=>0,Err(error)=>{let _=emit(&format!("[ERROR] {error:#}"));1}}
+}
 fn main()->std::process::ExitCode{
+    if let Some(code)=vpn_network_toolkit_core::update::internal_dispatch(){return std::process::ExitCode::from(code as u8);}
     if let Some(code)=elevated_dispatch(){return std::process::ExitCode::from(code as u8);}
     #[cfg(feature = "gui")]
-    if std::env::args_os().len()==1{
+    if std::env::args_os().len()==1||vpn_network_toolkit_core::update::cleanup_after_restart(){
         return match gui::run(){Ok(())=>std::process::ExitCode::SUCCESS,Err(e)=>{eprintln!("{e:#}");std::process::ExitCode::FAILURE}};
     }
     let args=Args::parse();
-    let code=if let Some(port)=args.set_warp_port{save_warp_port_cli(port)}else if let Some(update)=args.output_update(){save_output_cli(update)}else if args.mrs{mrs::local::run_cli(args.out_dir.as_deref())}else{
+    let code=if args.check_update||args.update{update_cli(args.update)}else if let Some(port)=args.set_warp_port{save_warp_port_cli(port)}else if let Some(update)=args.output_update(){save_output_cli(update)}else if args.mrs{mrs::local::run_cli(args.out_dir.as_deref())}else{
         let timeout=Duration::from_secs_f64(args.timeout.unwrap_or(15.0));
         if args.warp_network{warp::run_warp_network_cli(args.out_dir.as_deref(),timeout,args.log_file.as_deref())}
         else{warp::run_warp_cli(args.out_dir.as_deref(),timeout,args.log_file.as_deref(),args.warp_port)}
@@ -118,6 +144,16 @@ fn main()->std::process::ExitCode{
 #[cfg(test)]
 mod cli_tests{
     use super::*;
+    #[test]
+    fn self_update_cli_has_explicit_exclusive_modes(){
+        let check=Args::try_parse_from(["tool","--check-update"]).unwrap();
+        assert!(check.check_update&&!check.update);
+        let install=Args::try_parse_from(["tool","--update"]).unwrap();
+        assert!(install.update&&!install.check_update);
+        for invalid in [vec!["tool","--update","--check-update"],vec!["tool","--update","--warp"],vec!["tool","--check-update","--mrs"],vec!["tool","--update","--set-dir","temp"],vec!["tool","--update","--out-dir","temp"]]{
+            assert!(Args::try_parse_from(invalid.clone()).is_err(),"{invalid:?}");
+        }
+    }
     #[test]
     fn manual_warp_port_is_only_an_approved_override(){
         for port in warp::PORTS{

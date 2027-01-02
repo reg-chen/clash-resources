@@ -12,3 +12,5 @@ pub mod scheduler;
 pub mod windows;
 pub mod doh;
 pub mod presentation;
+
+pub mod update;

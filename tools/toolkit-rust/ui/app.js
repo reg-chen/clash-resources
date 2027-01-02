@@ -414,6 +414,7 @@ window.addEventListener('DOMContentLoaded',async()=>{
     if(typeof initSystem==="function")await initSystem(state.doh);
     setBusy(false);
     await showOutputSetup();
+    if(typeof scheduleUpdateCheck==="function")scheduleUpdateCheck();
   }catch(error){
     log("ERROR",String(error));$("app-status").textContent="初始化失敗";
     setLogVisible(true);

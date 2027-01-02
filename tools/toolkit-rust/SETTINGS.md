@@ -45,3 +45,11 @@ Rust 儲存與使用流程不變：已記憶的憑證依原格式使用 DPAPI，
 這不影響 CLI／排程或 WARP／DoH 的本機檔案輸出。輸入期間 WebView2 與 IPC 有暫時明文，不能保證 JavaScript／瀏覽器的記憶體擦除，也不是同 Windows 帳號程式之間的隔離。
 
 設定備份的暫時 JSON 值在 Rust 使用結束或失敗時清除字串；序列化／解密緩衝區仍使用 Zeroizing。這是應用程式可控的最佳努力擦除，不保證解析器、配置器或其他記憶體副本皆可覆寫。
+
+
+### 程式自我更新
+
+- 右上角「檢查更新」使用官方 `reg-chen/clash-resources` 的固定 `latest` Release，直接比較目前 EXE 與發行檔的 SHA-256；不依賴版號。
+- 啟動時自動檢查預設關閉，僅在勾選後聯絡 GitHub；不會自動安裝。此偏好隨設定匯入／匯出。
+- 手動「更新並重新啟動」會重新確認選定的 Release，驗證 API digest、SHA256SUMS、檔案大小與 Windows x64 PE，透過原生 Rust helper 等待主程式退出後替換；失敗保留或回滾原檔。更新程序不提權（請以一般使用者權限執行 Toolkit）、不呼叫 PowerShell、不改動設定與排程。
+- CLI：`--check-update` 僅檢查；`--update` 驗證後於 CLI 結束時更新，不自動開啟 GUI。更新結果位於 Toolkit 本機資料目錄的 `self-update-result.json`，操作紀錄位於 `logs/self-update.log`。

@@ -2,6 +2,7 @@
 mod provider;
 mod system;
 mod appearance;
+mod update;
 mod credential_window;
 #[cfg(windows)]
 mod credential_runtime;
@@ -14,11 +15,13 @@ use vpn_network_toolkit_core::{mrs,scheduler,settings,windows::dialogs,presentat
 use vpn_network_toolkit_core::presentation::workflows::{self,MrsSettings,ScheduleForm};
 static OUTPUT_SETUP_ACTIVE:AtomicBool=AtomicBool::new(false);
 static MUTATION:Mutex<()>=Mutex::new(());
+static UPDATE_READY:AtomicBool=AtomicBool::new(false);
 type Reply<T>=std::result::Result<T,String>;
 
 async fn blocking<T:Send+'static>(work:impl FnOnce()->Result<T>+Send+'static)->Reply<T>{
     tauri::async_runtime::spawn_blocking(move||{
         let _guard=MUTATION.lock().map_err(|_|anyhow::anyhow!("Toolkit operation lock poisoned"))?;
+        anyhow::ensure!(!UPDATE_READY.load(Ordering::Acquire),"程式正準備更新");
         work()
     }).await.map_err(|e|e.to_string())?.map_err(|e|format!("{e:#}"))
 }
@@ -137,7 +140,7 @@ pub fn run()->Result<()>{
             if let Some(window)=app.get_webview_window("main"){appearance::prepare_window(window);}
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![initial_state,begin_output_setup,save_initial_output,mrs_summary_history,mrs_takeover,save_mrs,build_mrs,schedule_install,schedule_remove,schedule_status,provider::generate_provider,provider::save_provider,provider::account_status,provider::edit_account,provider::forget_account,export_settings,import_settings,protect_source,export_sources,import_sources,pick_path,controller_settings,save_controller,system::doh_preview,system::doh_generate,system::doh_trust,system::uwp_backup,system::uwp_cache_status,system::uwp_refresh,system::uwp_preview,system::uwp_restore,system::uwp_compare,system::uwp_remove_cache,system::uwp_remove_current,appearance::log_layout,appearance::apply_theme,appearance::save_theme,appearance::reveal_window,license_notices,credential_window::credential_ready,credential_window::credential_submit,credential_window::credential_cancel])
+        .invoke_handler(tauri::generate_handler![initial_state,update::check_update,update::install_update,update::save_auto_check_update,begin_output_setup,save_initial_output,mrs_summary_history,mrs_takeover,save_mrs,build_mrs,schedule_install,schedule_remove,schedule_status,provider::generate_provider,provider::save_provider,provider::account_status,provider::edit_account,provider::forget_account,export_settings,import_settings,protect_source,export_sources,import_sources,pick_path,controller_settings,save_controller,system::doh_preview,system::doh_generate,system::doh_trust,system::uwp_backup,system::uwp_cache_status,system::uwp_refresh,system::uwp_preview,system::uwp_restore,system::uwp_compare,system::uwp_remove_cache,system::uwp_remove_current,appearance::log_layout,appearance::apply_theme,appearance::save_theme,appearance::reveal_window,license_notices,credential_window::credential_ready,credential_window::credential_submit,credential_window::credential_cancel])
         .on_window_event(|window,event|{
             if credential_window::is_credential(window.label()){
                 match event {

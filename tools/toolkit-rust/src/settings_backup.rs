@@ -83,7 +83,7 @@ fn portable_profile(profile:&Map<String,Value>)->Result<Map<String,Value>>{
     Ok(p)
 }
 fn portable_settings(config:&Map<String,Value>)->Result<Map<String,Value>>{
-    let mut result=copy_fields(config,&["provider","theme"],&[])?;
+    let mut result=copy_fields(config,&["provider","theme"],&["auto_check_update"])?;
     if let Some(theme)=result.get("theme"){ensure!(theme.as_str().is_some_and(settings::valid_theme),"Invalid theme");}
     if let Some(name)=result.get("provider"){ensure!(name.as_str().is_some_and(|s|NAMES.contains(&s)),"Unknown provider");}
     let mut providers=Map::new();
@@ -169,6 +169,7 @@ pub fn import_settings(path:&Path,password:&str)->Result<bool>{
     p.insert("sources".into(),json!(crate::source_auth::restore(source_rows,old_profile.get("sources"),payload.get("source_credentials"))?));
     let old_config=settings::load_settings()?;
     if !config.contains_key("theme"){config.insert("theme".into(),json!(settings::theme(&old_config)));}
+    if !config.contains_key("auto_check_update"){config.insert("auto_check_update".into(),json!(crate::update::auto_check(&old_config)));}
     // Older backups do not specify a WARP port; preserve a local selection.
     if config.get("providers").and_then(|p|p.get("warp")).and_then(|p|p.get("warp_port")).is_none(){
         if old_config.get("providers").and_then(|p|p.get("warp")).and_then(|p|p.get("warp_port")).is_some(){
