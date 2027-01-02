@@ -209,6 +209,16 @@ rule-providers:
     path: ./rules/proxy/drm.yaml
 
   # =====================================================================
+  # 🟧 REGION（WARP-PROXY）
+  # =====================================================================
+  route-region:
+    <<: *RULE-PROVIDER
+    type: http
+    behavior: classical
+    url: https://rules.reginald.win/proxy/region.yaml
+    path: ./rules/proxy/region.yaml
+
+  # =====================================================================
   # 🟦 台灣政府 / 公部門 / 銀行
   # =====================================================================
   route-bankgov:
@@ -260,6 +270,7 @@ rules:
   - RULE-SET,route-ai,WARP-PROXY
   - RULE-SET,route-hls,WARP-PROXY
   - RULE-SET,route-drm,WARP-PROXY
+  - RULE-SET,route-region,WARP-PROXY
   - RULE-SET,route-bankgov,WARP-PROXY,no-resolve
 
   # =====================================================================

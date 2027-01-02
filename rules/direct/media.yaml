@@ -1,12 +1,4 @@
 payload:
-  # YouTube Premium（避免地區錯誤）
-  # - DOMAIN-SUFFIX,youtube.com
-  # YouTube media only
-  - DOMAIN-REGEX,^r[0-9]+---.*\.googlevideo\.com$
-  - DOMAIN-REGEX,^rr[0-9]+---.*\.googlevideo\.com$
-  - DOMAIN-SUFFIX,ytimg.com
-  # - DOMAIN-SUFFIX,googlevideo.com
-
   # Reddit（VPN 易觸發封鎖，整站直連）
   - DOMAIN-SUFFIX,reddit.com
   - DOMAIN-SUFFIX,redd.it

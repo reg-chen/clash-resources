@@ -1,4 +1,20 @@
 payload:
+  # YouTube：影片授權、Premium 與服務內容依地區而異；網頁、API、CDN 維持同一類路由
+  - DOMAIN-SUFFIX,youtube.com
+  - DOMAIN-SUFFIX,youtu.be
+  - DOMAIN-SUFFIX,yt.be
+  - DOMAIN-SUFFIX,youtube-nocookie.com
+  - DOMAIN-SUFFIX,youtubeeducation.com
+  - DOMAIN-SUFFIX,googlevideo.com
+  - DOMAIN-SUFFIX,ytimg.com
+  - DOMAIN-SUFFIX,youtubekids.com
+  - DOMAIN,yt3.ggpht.com
+  - DOMAIN,yt4.ggpht.com
+  - DOMAIN,youtube.googleapis.com
+  - DOMAIN,youtubei.googleapis.com
+  - DOMAIN,youtubemusic.googleapis.com
+  - DOMAIN,youtubeembeddedplayer.googleapis.com
+
   # 電腦王阿達：海外 / 非台灣出口 IP 敏感
   - DOMAIN-SUFFIX,kocpc.com.tw
 

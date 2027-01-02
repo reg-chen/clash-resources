@@ -111,6 +111,12 @@ rule-providers:
     behavior: classical
     url: https://rules.reginald.win/proxy/drm.yaml
     path: rules/proxy/drm.yaml
+  route-region:
+    <<: *RULE-PROVIDER
+    type: http
+    behavior: classical
+    url: https://rules.reginald.win/proxy/region.yaml
+    path: rules/proxy/region.yaml
   route-bankgov:
     <<: *RULE-PROVIDER
     type: http
@@ -154,6 +160,7 @@ rules:
 - RULE-SET,route-ai,DIRECT
 - RULE-SET,route-hls,DIRECT
 - RULE-SET,route-drm,DIRECT
+- RULE-SET,route-region,DIRECT
 - RULE-SET,route-bankgov,DIRECT,no-resolve
 # 確認放行（優先於 Security / Privacy / Ads）
 - RULE-SET,route-confirmed,DIRECT
